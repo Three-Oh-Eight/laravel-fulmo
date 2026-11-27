@@ -1,0 +1,326 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ThreeOhEight\Fulmo\Events;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use ThreeOhEight\Fulmo\Consent\ConsentCookie;
+use ThreeOhEight\Fulmo\Consent\ConsentFlags;
+use ThreeOhEight\Fulmo\Consent\ConsentGeo;
+
+/**
+ * Turns one track.js beacon posted to the tracker endpoint into the analytics
+ * event Fulmo's /webhook/analytics stores, with the rules of Fulmo's edge:
+ * every field is picked, coerced and truncated one by one according to the
+ * visitor's consent tier, so nothing else the script sends can reach Fulmo.
+ *
+ * The tier and flags are resolved here exactly as the consent config resolves
+ * them (ConsentFlags: the stored choice, else the strategy default, GPC
+ * capping a US visitor at 1, capped by the categories this site offers and
+ * consent.max_tier), never taken from the body. Tier 0 collapses every type
+ * but 404 to a bare `load` with the country but no subdivision; URL,
+ * referrer, client and session data, the region, the tracker id and the `q`
+ * search term need tier 1; query strings with UTM keys and the `utm` object
+ * need tier 2. An outbound click needs `om`, a download click `dl`, a scroll
+ * depth event `sd`.
+ *
+ * Fulmo derives its own tier from `consent_flags` (`{v, a, sd, om, dl, utm,
+ * mk}` as 0/1), so those flags are clamped to the tier applied here. `gpc` is
+ * sent as `true` only when the request carried `Sec-GPC: 1`.
+ *
+ * A tier 0 event alone carries `ip` (the visitor's address, only when it is a
+ * valid IP) and `ua` (the User-Agent header, cut at 512), in transit only:
+ * Fulmo truncates and hashes them into a daily cookieless visitor id and
+ * discards both. At tier 1 and up neither is sent. Neither is ever logged.
+ *
+ * Never forwarded: a cookie, the address or user agent string above tier 0,
+ * geo beyond country and subdivision (ConsentGeo), and the device extras
+ * track.js adds (scr, lang, tz, tz_offset_min, state, policy_version, and its
+ * own `gpc`, which the header replaces). `s` is always fulmo-forwarder.site,
+ * whatever the beacon's query says.
+ */
+final class EventBuilder
+{
+    public const array TYPES = ['load', 'page_view', 'event', 'exit', '404'];
+
+    /** Types that need a session id once the visitor is at tier 1 or up. */
+    private const array SESSION_BOUND_TYPES = ['page_view', 'event', 'exit'];
+
+    /**
+     * Query keys kept at every tier, the one added from tier 1 (a search
+     * term can say something about the visitor, so it needs analytics
+     * consent) and the ones added at tier 2.
+     */
+    private const array BASE_QUERY_KEYS = ['page'];
+
+    private const array IDENTIFIED_QUERY_KEYS = ['q'];
+
+    private const array UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+
+    /** A client clock may be an hour behind or five minutes ahead. */
+    private const int MAX_PAST_MS = 3_600_000;
+
+    private const int MAX_FUTURE_MS = 300_000;
+
+    private const int MAX_EVENT_PROPS = 20;
+
+    public const int MAX_USER_AGENT_LENGTH = 512;
+
+    /** track.js's own event names and the category each needs. */
+    private const string OUTBOUND_EVENT = 'outbound_click';
+
+    private const string DOWNLOAD_EVENT = 'download_click';
+
+    private const string SCROLL_EVENT = 'scroll_depth';
+
+    /**
+     * The event, or null when the beacon must be silently dropped (not JSON,
+     * an unknown type, a timestamp out of range, a missing session id, an
+     * event whose category is off).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function build(Request $request, ?Carbon $receivedAt = null): ?array
+    {
+        $payload = json_decode($request->getContent(), true);
+
+        if (! is_array($payload) || array_is_list($payload)) {
+            return null;
+        }
+
+        $receivedAt = ($receivedAt ?? Carbon::now())->utc();
+        $type = $payload['type'] ?? null;
+        $ts = $payload['ts'] ?? null;
+        $nowMs = (int) $receivedAt->getTimestampMs();
+
+        if (! in_array($type, self::TYPES, true) || ! is_int($ts) || $ts < $nowMs - self::MAX_PAST_MS || $ts > $nowMs + self::MAX_FUTURE_MS) {
+            return null;
+        }
+
+        $gpc = $request->headers->get('Sec-GPC') === '1';
+        $cookie = $request->cookies->get(ConsentCookie::NAME);
+        $cookie = is_string($cookie) ? $cookie : null;
+        $geo = ConsentGeo::fromRequest($request);
+        $tier = ConsentFlags::tier($geo, $gpc, $cookie);
+        $flags = ConsentFlags::flags($geo, $gpc, $cookie, $tier);
+
+        if ($tier === 0 && $type !== '404') {
+            $type = 'load';
+        }
+
+        $identified = $tier >= 1;
+        $sid = $this->token($payload['sid'] ?? null, '/^[A-Za-z0-9_-]{1,128}$/');
+
+        if ($identified && in_array($type, self::SESSION_BOUND_TYPES, true) && $sid === null) {
+            return null;
+        }
+
+        if ($type === 'event' && ! $this->eventAllowed($payload['evt'] ?? null, $flags)) {
+            return null;
+        }
+
+        $path = $this->string($payload['path'] ?? null, 1024) ?? '/';
+
+        $event = [
+            'endpoint' => '/e',
+            's' => trim((string) config('fulmo-forwarder.site', '')),
+            'tier' => $tier,
+            'type' => $type,
+            'ts' => $ts,
+            'path' => $path,
+            'received_at' => $receivedAt->format('Y-m-d\TH:i:s.v\Z'),
+            'country' => $geo->country,
+            // A tier 0 beacon carries the country, never the subdivision.
+            'region' => $identified ? $geo->region : null,
+            'consent_flags' => $flags,
+        ];
+
+        if ($gpc) {
+            $event['gpc'] = true;
+        }
+
+        if ($tier === 0) {
+            $event += $this->cookielessVisitor($request);
+        }
+
+        // The tracker id links events to one browser, so it needs analytics consent.
+        if ($identified && ($tid = $this->token($payload['tid'] ?? null, '/^[a-z0-9]{1,16}$/')) !== null) {
+            $event['tid'] = $tid;
+        }
+
+        if (($payload['is_bot'] ?? null) === true) {
+            $event['is_bot'] = true;
+        }
+
+        if ($identified) {
+            // A 404 beacon names its referrer origin under its own key.
+            $ref = $type === '404' ? ($payload['referrer_origin'] ?? null) : ($payload['ref'] ?? null);
+
+            $event += array_filter([
+                'url' => $this->string($payload['url'] ?? null, 2048) ?? $path,
+                'ref' => $this->string($ref, 2048) ?? '',
+                'sid' => $sid,
+                'browser' => $this->string($payload['browser'] ?? null, 64),
+                'browser_version' => $this->string($payload['browser_version'] ?? null, 32),
+                'os' => $this->string($payload['os'] ?? null, 64),
+                'device' => $this->string($payload['device'] ?? null, 32),
+                'evt' => $type === 'event' ? $this->evt($payload['evt'] ?? null) : null,
+            ], fn (mixed $value): bool => $value !== null);
+        }
+
+        if ($type === 'exit') {
+            $event['exit_reason'] = $this->string($payload['exit_reason'] ?? null, 100) ?? '';
+
+            if (($exitUrl = $this->string($payload['exit_url'] ?? null, 2048)) !== null) {
+                $event['exit_url'] = $exitUrl;
+            }
+        }
+
+        $qs = $this->qs($payload['qs'] ?? null, $tier);
+
+        if ($qs !== []) {
+            $event['qs'] = $qs;
+        }
+
+        $utm = $this->utm($qs);
+
+        if ($utm !== []) {
+            $event['utm'] = $utm;
+        }
+
+        return $event;
+    }
+
+    /**
+     * Whether an `event` beacon's category was granted: track.js's outbound
+     * clicks need `om`, its download clicks `dl`, and its scroll depth events
+     * `sd`. Other event names pass.
+     *
+     * @param  array{v: int, a: int, sd: int, om: int, dl: int, utm: int, mk: int}  $flags
+     */
+    private function eventAllowed(mixed $evt, array $flags): bool
+    {
+        $name = is_array($evt) && is_string($evt['name'] ?? null) ? $evt['name'] : null;
+
+        return match ($name) {
+            self::OUTBOUND_EVENT => $flags['om'] === 1,
+            self::DOWNLOAD_EVENT => $flags['dl'] === 1,
+            self::SCROLL_EVENT => $flags['sd'] === 1,
+            default => true,
+        };
+    }
+
+    /**
+     * The visitor's address and user agent for a tier 0 event, which Fulmo
+     * turns into a daily cookieless visitor hash and then discards. The
+     * address is $request->ip() (the visitor behind a trusted proxy, see
+     * TrustProxies), sent only when it is a valid IPv4 or IPv6 address; the
+     * user agent is cut at 512 characters. A missing or invalid value is left
+     * out.
+     *
+     * @return array{ip?: string, ua?: string}
+     */
+    private function cookielessVisitor(Request $request): array
+    {
+        $ip = (string) $request->ip();
+
+        return array_filter([
+            'ip' => filter_var($ip, FILTER_VALIDATE_IP) !== false ? $ip : null,
+            'ua' => $this->string($request->userAgent(), self::MAX_USER_AGENT_LENGTH),
+        ], fn (?string $value): bool => $value !== null && $value !== '');
+    }
+
+    /** A string, scrubbed to UTF-8 and cut to $max characters; null otherwise. */
+    private function string(mixed $value, int $max): ?string
+    {
+        return is_string($value) ? mb_substr(mb_scrub($value, 'UTF-8'), 0, $max) : null;
+    }
+
+    private function token(mixed $value, string $pattern): ?string
+    {
+        return is_string($value) && preg_match($pattern, $value) === 1 ? $value : null;
+    }
+
+    /**
+     * track.js's own event shape: a name of word characters, dots and dashes
+     * and up to twenty scalar props.
+     *
+     * @return array{name: string, props: array<string, string|int|float|bool>}|null
+     */
+    private function evt(mixed $value): ?array
+    {
+        if (! is_array($value) || ! is_string($value['name'] ?? null) || preg_match('/^[A-Za-z0-9_.-]{1,255}$/', $value['name']) !== 1) {
+            return null;
+        }
+
+        $props = [];
+
+        foreach (is_array($value['props'] ?? null) ? $value['props'] : [] as $key => $prop) {
+            if (count($props) >= self::MAX_EVENT_PROPS) {
+                break;
+            }
+
+            if (! is_string($key) || preg_match('/^[A-Za-z0-9_.-]{1,100}$/', $key) !== 1) {
+                continue;
+            }
+
+            if (is_string($prop)) {
+                $props[$key] = mb_substr(mb_scrub($prop, 'UTF-8'), 0, 1000);
+            } elseif (is_int($prop) || is_bool($prop) || (is_float($prop) && is_finite($prop))) {
+                $props[$key] = $prop;
+            }
+        }
+
+        return ['name' => $value['name'], 'props' => $props];
+    }
+
+    /**
+     * The allow-listed query keys, `q` from tier 1, UTM only at tier 2, each
+     * cut to 256.
+     *
+     * @return array<string, string>
+     */
+    private function qs(mixed $value, int $tier): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $allowed = [
+            ...self::BASE_QUERY_KEYS,
+            ...($tier >= 1 ? self::IDENTIFIED_QUERY_KEYS : []),
+            ...($tier >= 2 ? self::UTM_KEYS : []),
+        ];
+        $kept = [];
+
+        foreach ($allowed as $key) {
+            if (is_string($value[$key] ?? null)) {
+                $kept[$key] = mb_substr(mb_scrub($value[$key], 'UTF-8'), 0, 256);
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * The UTM parameters as Fulmo's `utm` object (`source`, `medium`, ...),
+     * from the already tier-filtered query keys.
+     *
+     * @param  array<string, string>  $qs
+     * @return array<string, string>
+     */
+    private function utm(array $qs): array
+    {
+        $utm = [];
+
+        foreach (self::UTM_KEYS as $key) {
+            if (isset($qs[$key])) {
+                $utm[substr($key, 4)] = $qs[$key];
+            }
+        }
+
+        return $utm;
+    }
+}

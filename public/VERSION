@@ -1,0 +1,10 @@
+fulmo-consent.min.js: the Fulmo consent-only bundle, vendored unmodified.
+
+version: 2.0.0 (Fulmo public/js/dist/manifest.json)
+source:  Fulmo public/js/dist/fulmo-consent.min.js, branch feat/consent-standalone, commit e24b860
+sha256:  6ddbfd8b452e592e4160cf8a6ed23c324f95b92c3bdd0d38d8abef1584e15b30
+bytes:   26712
+vendored: 2026-11-09
+
+Replace the file and update this note together; tests/Feature/Consent/ConsentBannerMarkupTest.php
+checks that the file's sha256 matches the one recorded here.

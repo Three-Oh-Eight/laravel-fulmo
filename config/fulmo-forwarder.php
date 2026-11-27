@@ -1,0 +1,201 @@
+<?php
+
+declare(strict_types=1);
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Forwarder
+    |--------------------------------------------------------------------------
+    |
+    | enabled switches the tracker routes and the loader off as a whole. site
+    | is the tag's data-site (host only, no scheme) and the only `s` a beacon
+    | or consent-log POST may carry. script_url is Fulmo's track.js, injected
+    | only after the visitor grants Analytics.
+    |
+    */
+
+    'enabled' => (bool) env('FULMO_TRACKER_ENABLED', false),
+
+    'site' => trim((string) env('FULMO_TRACKER_SITE', '')),
+
+    'script_url' => 'https://fulmo.io/js/track.js',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Routes
+    |--------------------------------------------------------------------------
+    |
+    | prefix is where the beacon and config endpoints live, consent_prefix
+    | the consent banner endpoints. without_middleware lists middleware to
+    | strip from these routes (for example CSRF and cookie encryption).
+    | A body above max_body_bytes is dropped, with a 413 when Content-Length
+    | already says so.
+    |
+    */
+
+    'routes' => [
+        'prefix' => 'fulmo',
+
+        'consent_prefix' => 'consent',
+
+        'without_middleware' => [],
+
+        'max_body_bytes' => 16384,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Rate limits
+    |--------------------------------------------------------------------------
+    |
+    | Requests per minute: tracker_per_ip per address (an IPv6 /64 counts as
+    | one), tracker_global for all visitors together; consent_log_per_ip and
+    | consent_log the same for the public consent-log endpoint, kept below
+    | what one forwarder run per minute can drain.
+    |
+    */
+
+    'limits' => [
+        'tracker_per_ip' => 120,
+
+        'tracker_global' => 600,
+
+        'consent_log_per_ip' => 20,
+
+        'consent_log' => 100,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Transport
+    |--------------------------------------------------------------------------
+    |
+    | url is Fulmo's root (no trailing path); events are posted to
+    | {url}/webhook/analytics and consent proofs to {url}/webhook/consent.
+    | source_id is the X-Consent-Source Fulmo knows this app by
+    | (^[a-z0-9-]{1,32}$) and secret the HMAC key Fulmo holds for that source.
+    | With any of the three empty nothing is sent. timeout and
+    | connect_timeout are seconds; after a transport failure the circuit
+    | breaker pauses sending for circuit_breaker_seconds.
+    |
+    */
+
+    'transport' => [
+        'driver' => 'http',
+
+        'url' => rtrim(trim((string) env('FULMO_CONSENT_URL', '')), '/'),
+
+        'source_id' => trim((string) env('FULMO_CONSENT_SOURCE_ID', '')),
+
+        'secret' => (string) env('FULMO_CONSENT_SECRET', ''),
+
+        'timeout' => 3,
+
+        'connect_timeout' => 2,
+
+        'circuit_breaker_seconds' => 60,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Dispatch
+    |--------------------------------------------------------------------------
+    |
+    | mode is queue, after_response (apps without a worker) or sync
+    | (in-process). connection and queue are null for the application default.
+    |
+    */
+
+    'dispatch' => [
+        'mode' => 'queue',
+
+        'connection' => null,
+
+        'queue' => null,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Consent
+    |--------------------------------------------------------------------------
+    |
+    | max_tier caps the consent tier a beacon may carry (0 to 2). categories
+    | are the optional categories this site offers (a subset of a, sd, om,
+    | dl, utm, mk; core is implied; not an array means all but mk) and
+    | never_offered the ones that are never shown, whatever categories says.
+    | proof is how consent proofs reach Fulmo: outbox keeps them in a table
+    | (outbox_cap undelivered rows, then 503) and a scheduled command forwards
+    | them, after_response sends them once the response is out. The
+    | fulmo:forward-consent command takes batch rows at a time until nothing
+    | is due or run_seconds have passed; a row is pruned retention_days after
+    | it was forwarded or refused, and after pending_retention_days when it
+    | was never delivered.
+    | trusted_geo_headers name the request headers, set by a proxy you trust
+    | (see TrustProxies), that carry the visitor's country (ISO 3166-1
+    | alpha-2) and region (two-letter subdivision); region may be null.
+    |
+    */
+
+    'consent' => [
+        'max_tier' => 2,
+
+        'categories' => ['a', 'om', 'dl'],
+
+        'never_offered' => [],
+
+        'proof' => 'outbox',
+
+        'outbox_cap' => 50000,
+
+        'batch' => 50,
+
+        'run_seconds' => 45,
+
+        'retention_days' => 30,
+
+        'pending_retention_days' => 14,
+
+        'trusted_geo_headers' => [
+            'country' => 'CF-IPCountry',
+
+            'region' => 'CF-Region-Code',
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Banner
+    |--------------------------------------------------------------------------
+    |
+    | locale null follows the application locale. accent is a #rrggbb colour.
+    | The URLs are the links shown in the banner; null hides the link.
+    |
+    */
+
+    'banner' => [
+        'locale' => null,
+
+        'accent' => null,
+
+        'privacy_url' => null,
+
+        'imprint_url' => null,
+
+        'forget_url' => null,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | CSP nonce
+    |--------------------------------------------------------------------------
+    |
+    | null, or a callable or class name resolved at render time that returns
+    | the nonce for the current request.
+    |
+    */
+
+    'csp_nonce' => null,
+
+];

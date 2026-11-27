@@ -1,0 +1,213 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ThreeOhEight\Fulmo;
+
+use Closure;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Container\Container;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
+use ThreeOhEight\Fulmo\Consent\ConsentRateKey;
+use ThreeOhEight\Fulmo\Consent\ConsentRecordBuilder;
+use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
+use ThreeOhEight\Fulmo\Contracts\EventTransport;
+use ThreeOhEight\Fulmo\Http\Controllers\ConsentConfigController;
+use ThreeOhEight\Fulmo\Http\Controllers\ConsentLogController;
+use ThreeOhEight\Fulmo\Http\Controllers\TrackerController;
+use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
+use ThreeOhEight\Fulmo\Http\Middleware\RejectOversizedBody;
+
+class Fulmo
+{
+    public const string TRACKER_LIMITER = 'fulmo-tracker';
+
+    public const string CONSENT_CONFIG_LIMITER = 'fulmo-consent-config';
+
+    public const string CONSENT_LOG_LIMITER = 'fulmo-consent-log';
+
+    /** Config requests per minute per address; the banner and track.js fetch it once per page at most. */
+    public const int CONSENT_CONFIG_PER_MINUTE = 120;
+
+    public function __construct(private readonly Container $app) {}
+
+    /**
+     * Whether the forwarder is switched on in configuration.
+     */
+    public function enabled(): bool
+    {
+        return (bool) config('fulmo-forwarder.enabled', false);
+    }
+
+    /** The site Fulmo knows this app by: the tags' data-site and every event's `s`. */
+    public function site(): string
+    {
+        return trim((string) config('fulmo-forwarder.site', ''));
+    }
+
+    public function scriptUrl(): string
+    {
+        return trim((string) config('fulmo-forwarder.script_url', ''));
+    }
+
+    /** Whether the inline loader may inject track.js at all. */
+    public function trackerEnabled(): bool
+    {
+        return $this->enabled() && $this->site() !== '' && $this->scriptUrl() !== '';
+    }
+
+    /** track.js's data-base: the same-origin path its config and beacons use. */
+    public function trackerBase(): string
+    {
+        return '/'.trim((string) config('fulmo-forwarder.routes.prefix', 'fulmo'), '/');
+    }
+
+    /** The consent bundle's data-base. */
+    public function consentBase(): string
+    {
+        return '/'.trim((string) config('fulmo-forwarder.routes.consent_prefix', 'consent'), '/');
+    }
+
+    /**
+     * Register the tracker and consent routes. Call it outside the web group.
+     *
+     * GET {consent_prefix}/config and GET {prefix}/config answer the banner's
+     * and track.js's configuration; POST {consent_prefix}/consent-log takes a
+     * consent proof and POST {prefix}/e a beacon. The two POSTs are sent with
+     * credentials omitted, so routes.without_middleware (session, CSRF) is
+     * stripped from them. EnsureEnabled and RejectOversizedBody run first.
+     */
+    public function routes(): void
+    {
+        $without = array_values(array_filter(
+            (array) config('fulmo-forwarder.routes.without_middleware', []),
+            static fn (mixed $middleware): bool => is_string($middleware) && $middleware !== '',
+        ));
+
+        Route::prefix(trim($this->consentBase(), '/'))
+            ->name('fulmo.consent.')
+            ->middleware(EnsureEnabled::class)
+            ->group(function () use ($without): void {
+                Route::get('config', ConsentConfigController::class)
+                    ->middleware('throttle:'.self::CONSENT_CONFIG_LIMITER)
+                    ->name('config');
+
+                Route::post('consent-log', ConsentLogController::class)
+                    ->middleware([
+                        RejectOversizedBody::class.':'.ConsentRecordBuilder::MAX_BODY_BYTES,
+                        'throttle:'.self::CONSENT_LOG_LIMITER,
+                    ])
+                    ->withoutMiddleware($without)
+                    ->name('log');
+            });
+
+        Route::prefix(trim($this->trackerBase(), '/'))
+            ->name('fulmo.')
+            ->middleware(EnsureEnabled::class)
+            ->group(function () use ($without): void {
+                Route::get('config', ConsentConfigController::class)
+                    ->middleware('throttle:'.self::CONSENT_CONFIG_LIMITER)
+                    ->name('config');
+
+                Route::post('e', TrackerController::class)
+                    ->middleware([
+                        RejectOversizedBody::class,
+                        'throttle:'.self::TRACKER_LIMITER,
+                    ])
+                    ->withoutMiddleware($without)
+                    ->name('event');
+            });
+    }
+
+    /**
+     * The route limiters, registered at boot so a cached route file finds
+     * them. Per address (an IPv6 /64 counts as one, ConsentRateKey) and, for
+     * the two POSTs, a global ceiling, so many addresses together cannot
+     * flood the outbox or the queue.
+     */
+    public function registerRateLimiters(): void
+    {
+        RateLimiter::for(self::TRACKER_LIMITER, static fn (Request $request): array => [
+            Limit::perMinute((int) config('fulmo-forwarder.limits.tracker_per_ip', 120))
+                ->by(ConsentRateKey::for('fulmo-tracker', $request)),
+            Limit::perMinute((int) config('fulmo-forwarder.limits.tracker_global', 600))
+                ->by('fulmo-tracker:global'),
+        ]);
+
+        RateLimiter::for(self::CONSENT_CONFIG_LIMITER, static fn (Request $request): Limit => Limit::perMinute(self::CONSENT_CONFIG_PER_MINUTE)
+            ->by(ConsentRateKey::for('consent-config', $request)));
+
+        RateLimiter::for(self::CONSENT_LOG_LIMITER, static fn (Request $request): array => [
+            Limit::perMinute((int) config('fulmo-forwarder.limits.consent_log_per_ip', 20))
+                ->by(ConsentRateKey::for('consent-log', $request)),
+            Limit::perMinute((int) config('fulmo-forwarder.limits.consent_log', 100))
+                ->by('consent-log:global'),
+        ]);
+    }
+
+    /**
+     * Origins the app's Content-Security-Policy must allow for one directive:
+     * the exact track.js URL in script-src while the tracker is enabled,
+     * nothing otherwise. Its requests go to this origin, which connect-src
+     * 'self' already covers; the consent bundle is served from this origin.
+     *
+     * @return list<string>
+     */
+    public function cspSources(string $directive = 'script-src'): array
+    {
+        if ($directive !== 'script-src' || ! $this->trackerEnabled()) {
+            return [];
+        }
+
+        return [$this->scriptUrl()];
+    }
+
+    /**
+     * The CSP nonce for the two script tags, from fulmo-forwarder.csp_nonce:
+     * null for none, a class name (resolved from the container and invoked)
+     * or any other callable, called at render time. An empty answer is null.
+     */
+    public function cspNonce(): ?string
+    {
+        $resolver = config('fulmo-forwarder.csp_nonce');
+
+        if ($resolver === null || $resolver === '') {
+            return null;
+        }
+
+        if (is_string($resolver) && class_exists($resolver)) {
+            $resolver = $this->app->make($resolver);
+        }
+
+        if (! is_callable($resolver)) {
+            return null;
+        }
+
+        $nonce = $this->app->call($resolver);
+
+        return is_string($nonce) && $nonce !== '' ? $nonce : null;
+    }
+
+    /**
+     * Swap the transport that delivers tracker events, consent proofs, or
+     * both, for example with an in-process one. Each resolver receives the
+     * container and returns the transport; null leaves that one as it is.
+     * A plain container binding of EventTransport or ConsentProofTransport
+     * in the app does the same.
+     *
+     * @param  (Closure(Container): EventTransport)|null  $events
+     * @param  (Closure(Container): ConsentProofTransport)|null  $proofs
+     */
+    public function transportUsing(?Closure $events = null, ?Closure $proofs = null): void
+    {
+        if ($events !== null) {
+            $this->app->singleton(EventTransport::class, $events);
+        }
+
+        if ($proofs !== null) {
+            $this->app->singleton(ConsentProofTransport::class, $proofs);
+        }
+    }
+}

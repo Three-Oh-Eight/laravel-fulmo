@@ -1,0 +1,549 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Queue;
+use ThreeOhEight\Fulmo\Events\EventBuilder;
+use ThreeOhEight\Fulmo\Jobs\ForwardEvent;
+
+require_once __DIR__.'/helpers.php';
+
+/*
+| The tracker beacon endpoint: each track.js beacon is slimmed field by field
+| at the visitor's consent tier and handed to ForwardEvent. The visitor's
+| address and user agent travel at tier zero only.
+*/
+
+afterEach(function () {
+    TrustProxies::flushState();
+    Request::setTrustedProxies([], Request::HEADER_X_FORWARDED_FOR);
+});
+
+/** Server variables of a request that came through the trusted proxy. */
+function trackerViaProxy(array $extra = []): array
+{
+    trackerTrustProxy();
+
+    return [
+        'REMOTE_ADDR' => TRACKER_PROXY_IP,
+        'HTTP_X_FORWARDED_FOR' => TRACKER_VISITOR_IP,
+        'HTTP_CF_IPCOUNTRY' => 'NL',
+        ...$extra,
+    ];
+}
+
+it('queues a slimmed tier one event and answers 204', function () {
+    trackerBoot();
+    Queue::fake();
+    $this->freezeTime();
+
+    $response = trackerPost(trackerBeacon(), 'v=3&a=1', trackerViaProxy())->assertNoContent();
+
+    expect(collect($response->headers->getCookies())->map->getName()->all())->not->toContain(config('session.cookie'))
+        ->and(trackerQueuedEvent())->toBe([
+            'endpoint' => '/e',
+            's' => TRACKER_SITE,
+            'tier' => 1,
+            'type' => 'page_view',
+            'ts' => now()->getTimestampMs(),
+            'path' => '/blog/post',
+            'received_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+            'country' => 'NL',
+            'region' => null,
+            'consent_flags' => ['v' => 3, 'a' => 1, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0],
+            'tid' => 'ab12cd34',
+            'url' => '/blog/post?utm_source=news&q=term',
+            'ref' => 'https://www.example.org',
+            'sid' => 's_abc123',
+            'browser' => 'Firefox',
+            'browser_version' => '133',
+            'os' => 'macOS',
+            'device' => 'desktop',
+            'qs' => ['q' => 'term'],
+        ]);
+});
+
+it('uses the configured site as `s`, whatever the beacon query says', function () {
+    trackerBoot(['fulmo-forwarder.site' => 'configured.example.com']);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['s' => 'other.example.net']), 'v=3&a=1', uri: '/fulmo/e?s=whatever.example.org')->assertNoContent();
+
+    expect(trackerQueuedEvent()['s'])->toBe('configured.example.com');
+});
+
+it('forwards no country for forged proxy headers sent straight to the origin', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), 'v=3&a=1', ['REMOTE_ADDR' => '198.51.100.50', 'HTTP_CF_IPCOUNTRY' => 'NL', 'HTTP_CF_REGION_CODE' => 'ZH'])->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['country' => null, 'region' => null]);
+});
+
+it('forwards the proxy country only when it names a real country, at every tier', function (string $header, ?string $country, string $cookie) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), $cookie, trackerViaProxy(['HTTP_CF_IPCOUNTRY' => $header, 'HTTP_CF_REGION_CODE' => 'ZH']))->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    // The subdivision only travels with a tier 1 or higher beacon.
+    expect($event)->toMatchArray(['country' => $country, 'region' => $event['tier'] >= 1 ? 'ZH' : null]);
+})->with([
+    'dutch' => ['NL', 'NL'],
+    'lower case, padded' => [' de ', 'DE'],
+    'empty' => ['', null],
+    'unknown' => ['XX', null],
+    'tor' => ['T1', null],
+    'garbage' => ['<script>', null],
+    'reserved code' => ['EU', null],
+])->with([
+    'with analytics consent' => ['v=3&a=1'],
+    'without consent' => [''],
+]);
+
+it('trims each event to the tier of the visitor strategy', function (?string $country, ?string $region, string $cookie, bool $gpc, int $tier) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), $cookie, trackerViaProxy(array_filter([
+        'HTTP_CF_IPCOUNTRY' => $country ?? '',
+        'HTTP_CF_REGION_CODE' => $region ?? '',
+        'HTTP_SEC_GPC' => $gpc ? '1' : '',
+    ])))->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event['tier'])->toBe($tier)
+        ->and($event['type'])->toBe($tier === 0 ? 'load' : 'page_view')
+        ->and(array_key_exists('sid', $event))->toBe($tier >= 1)
+        ->and($event['consent_flags']['a'])->toBe($tier >= 1 ? 1 : 0);
+})->with([
+    'eu (NL), no choice' => ['NL', null, '', false, 0],
+    'eu (NL), accepted' => ['NL', null, 'v=3&a=1&om=1&dl=1', false, 1],
+    'eu (NL), rejected' => ['NL', null, 'v=3&a=0', false, 0],
+    'strict (DE), no choice' => ['DE', null, '', false, 0],
+    'strict (DE), accepted' => ['DE', null, 'v=3&a=1', false, 1],
+    'us opt-out state, no choice' => ['US', 'CA', '', false, 1],
+    'us without a state, no choice' => ['US', null, '', false, 1],
+    'us without a state, rejected' => ['US', null, 'v=3&a=0', false, 0],
+    'us, everything granted and GPC' => ['US', 'CA', 'full', true, 1],
+    'us other state (NY), no choice' => ['US', 'NY', '', false, 1],
+    'no banner (MA), no choice' => ['MA', null, '', false, 1],
+    'no banner (MA), rejected' => ['MA', null, 'v=3&a=0', false, 0],
+    'notice only (JP), no choice' => ['JP', null, '', false, 1],
+    'tor (T1), no choice' => ['T1', null, '', false, 0],
+    'unknown (XX), no choice' => ['XX', null, '', false, 0],
+    'no geo header, no choice' => [null, null, '', false, 0],
+    'no geo header, accepted' => [null, null, 'v=3&a=1', false, 1],
+]);
+
+it('sends the strategy defaults for the offered categories without a choice', function (string $country, int $on) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', trackerViaProxy(['HTTP_CF_IPCOUNTRY' => $country]))->assertNoContent();
+
+    expect(trackerQueuedEvent()['consent_flags'])
+        ->toBe(['v' => 3, 'a' => $on, 'sd' => 0, 'om' => $on, 'dl' => $on, 'utm' => 0, 'mk' => 0]);
+})->with([
+    'opt-in (NL)' => ['NL', 0],
+    'strict opt-in (DE)' => ['DE', 0],
+    'opt-out (US)' => ['US', 1],
+    'no banner (MA)' => ['MA', 1],
+]);
+
+/**
+ * The tier Fulmo derives from a sent event: `a` and `utm` decide, GPC caps a US
+ * visitor at 1.
+ *
+ * @param  array<string, mixed>  $event
+ */
+function trackerDerivedTier(array $event): int
+{
+    $flags = $event['consent_flags'];
+    $tier = $flags['a'] !== 1 ? 0 : ($flags['utm'] === 1 ? 2 : 1);
+
+    return ($event['gpc'] ?? false) === true && $event['country'] === 'US' ? min($tier, 1) : $tier;
+}
+
+it('sends flags from which Fulmo derives the tier the event was trimmed to', function (string $country, string $cookie, bool $gpc) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), $cookie, trackerViaProxy(['HTTP_CF_IPCOUNTRY' => $country, ...($gpc ? ['HTTP_SEC_GPC' => '1'] : [])]))->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect(trackerDerivedTier($event))->toBe($event['tier']);
+})->with(['US', 'JP', 'NL', 'DE'])->with([
+    'no cookie' => [''],
+    'everything granted' => ['v=3&a=1&sd=1&om=1&dl=1&utm=1&mk=1'],
+    'analytics only' => ['v=3&a=1'],
+    'rejected' => ['v=3&a=0'],
+    'word full' => ['full'],
+])->with([
+    'without GPC' => [false],
+    'with GPC' => [true],
+]);
+
+it('never puts a cookie, the address, a region or the user agent in a tier one payload', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), 'v=3&a=1', trackerViaProxy(['HTTP_COOKIE' => 'app_session=s3cr3t']))->assertNoContent();
+
+    $body = json_encode(trackerQueuedEvent());
+
+    expect($body)->not->toContain('TestAgent')
+        ->not->toContain('Smuggled')
+        ->not->toContain(TRACKER_PROXY_IP)
+        ->not->toContain('198.51.100')
+        ->not->toContain('203.0.113')
+        ->not->toContain('fulmo_consent')
+        ->not->toContain('s3cr3t')
+        ->not->toContain('1440x900')
+        ->not->toContain('Europe/Amsterdam')
+        ->not->toContain('en-GB')
+        ->not->toContain('"token"')
+        ->not->toContain('"state"')
+        ->not->toContain('"gpc"')
+        ->not->toContain('"lang"')
+        ->not->toContain('"scr"')
+        ->not->toContain('smuggled-visitor-hash');
+});
+
+it('drops identifying data at tier zero, without a cookie or after a rejection', function (string $cookie) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), $cookie)->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event['tier'])->toBe(0)
+        ->and($event['type'])->toBe('load')
+        ->and(array_keys($event))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags', 'ip', 'ua'])
+        ->and($event['consent_flags'])->toBe(['v' => 3, 'a' => 0, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0]);
+})->with([
+    'no cookie' => [''],
+    'rejected' => ['v=3&a=0'],
+    'word none' => ['none'],
+    'unreadable' => ['garbage'],
+]);
+
+it('sends the address and the user agent at tier zero', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', ['HTTP_USER_AGENT' => 'Mozilla/5.0 (Known) Agent/1.0'])->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray([
+        'tier' => 0,
+        'ip' => TRACKER_VISITOR_IP,
+        'ua' => 'Mozilla/5.0 (Known) Agent/1.0',
+    ]);
+});
+
+it('sends the visitor address behind a trusted proxy, not the proxy', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', trackerViaProxy())->assertNoContent();
+
+    expect(trackerQueuedEvent()['ip'])->toBe(TRACKER_VISITOR_IP);
+});
+
+it('sends the connecting address when the forwarded header comes from an untrusted peer', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', ['HTTP_X_FORWARDED_FOR' => '203.0.113.200'])->assertNoContent();
+
+    expect(trackerQueuedEvent()['ip'])->toBe(TRACKER_VISITOR_IP);
+});
+
+it('sends an IPv6 address unchanged', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', ['REMOTE_ADDR' => '2001:db8::1'])->assertNoContent();
+
+    expect(trackerQueuedEvent()['ip'])->toBe('2001:db8::1');
+});
+
+it('drops an address that fails FILTER_VALIDATE_IP but keeps the event', function (string $address) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', ['REMOTE_ADDR' => $address])->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event)->not->toHaveKey('ip')
+        ->and($event)->toHaveKey('ua')
+        ->and($event['tier'])->toBe(0);
+})->with([
+    'text' => ['not-an-ip'],
+    'out of range' => ['999.1.1.1'],
+    'empty' => [''],
+]);
+
+it('leaves out a missing user agent', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', ['HTTP_USER_AGENT' => ''])->assertNoContent();
+
+    expect(trackerQueuedEvent())->not->toHaveKey('ua')->toHaveKey('ip');
+});
+
+it('cuts a tier zero user agent at 512 characters', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), '', ['HTTP_USER_AGENT' => str_repeat('a', 600)])->assertNoContent();
+
+    expect(trackerQueuedEvent()['ua'])->toBe(str_repeat('a', EventBuilder::MAX_USER_AGENT_LENGTH))
+        ->and(EventBuilder::MAX_USER_AGENT_LENGTH)->toBe(512);
+});
+
+it('sends neither the address nor the user agent at tier one or two', function (string $cookie, array $config, int $tier) {
+    trackerBoot($config);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), $cookie)->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event['tier'])->toBe($tier)
+        ->and($event)->not->toHaveKey('ip')
+        ->and($event)->not->toHaveKey('ua');
+})->with([
+    'tier one' => ['v=3&a=1', [], 1],
+    'tier two' => ['v=3&a=1&utm=1', ['fulmo-forwarder.consent.categories' => ['a', 'utm']], 2],
+]);
+
+it('sends the address at tier zero when consent.max_tier caps a consenting visitor', function () {
+    trackerBoot(['fulmo-forwarder.consent.max_tier' => 0]);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['tier' => 0, 'type' => 'load', 'ip' => TRACKER_VISITOR_IP]);
+});
+
+it('ignores an ip, ua or vh the beacon body supplies', function (string $cookie, bool $tierZero) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['ua' => 'Body/9.9', 'user_agent' => 'Body/9.9']), $cookie)->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event)->not->toHaveKey('vh')
+        ->and(json_encode($event))->not->toContain('203.0.113.77')
+        ->not->toContain('Body/9.9')
+        ->not->toContain('smuggled-visitor-hash')
+        ->and($event['ip'] ?? null)->toBe($tierZero ? TRACKER_VISITOR_IP : null)
+        ->and($event['ua'] ?? null)->toBe($tierZero ? 'TestAgent/1.0' : null);
+})->with([
+    'tier zero' => ['', true],
+    'tier one' => ['v=3&a=1', false],
+]);
+
+it('keeps only the page number of the query string at tier zero', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['qs' => ['page' => '2', 'q' => 'term', 'utm_source' => 'news']]))->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['qs' => ['page' => '2']])->not->toHaveKey('tid');
+});
+
+it('forwards the tracker id and search term only with analytics consent', function (string $cookie, bool $identified) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), $cookie)->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect(array_key_exists('tid', $event))->toBe($identified)
+        ->and(isset($event['qs']['q']))->toBe($identified);
+})->with([
+    'granted' => ['v=3&a=1', true],
+    'no cookie' => ['', false],
+    'rejected' => ['v=3&a=0', false],
+]);
+
+it('caps the tier at one while utm is not offered, and keeps flags in step', function (string $cookie) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), $cookie)->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event['tier'])->toBe(1)
+        ->and($event)->not->toHaveKey('utm')
+        ->and($event['qs'])->toBe(['q' => 'term'])
+        ->and($event['consent_flags'])->toMatchArray(['a' => 1, 'utm' => 0, 'sd' => 0, 'mk' => 0]);
+})->with([
+    'granular everything' => ['v=3&a=1&sd=1&om=1&dl=1&utm=1&mk=1'],
+    'word full' => ['full'],
+    'url encoded' => [rawurlencode('v=3&a=1&utm=1')],
+    'leading zero' => ['v=3&a=01'],
+]);
+
+it('keeps utm at tier two once the site offers it', function () {
+    trackerBoot(['fulmo-forwarder.consent.categories' => ['a', 'utm']]);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), 'v=3&a=1&utm=1')->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event['tier'])->toBe(2)
+        ->and($event['qs'])->toBe(['q' => 'term', 'utm_source' => 'news', 'utm_medium' => 'mail'])
+        ->and($event['utm'])->toBe(['source' => 'news', 'medium' => 'mail'])
+        ->and($event['consent_flags'])->toMatchArray(['a' => 1, 'utm' => 1]);
+});
+
+it('tracks nothing identifying when analytics is not offered at all', function () {
+    trackerBoot(['fulmo-forwarder.consent.categories' => []]);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['tier' => 0, 'type' => 'load']);
+});
+
+it('keeps an outbound click, a download, a custom event, an exit and a 404 in their own shape', function () {
+    trackerBoot();
+    Queue::fake();
+    $granted = 'v=3&a=1&om=1&dl=1';
+
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => 'outbound_click', 'props' => ['href' => 'https://example.com/', 'bad key' => 1, 'nested' => ['x' => 1]]]]), $granted);
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => 'download_click', 'props' => ['href' => '/files/report.pdf']]]), $granted);
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => 'share', 'props' => ['via' => 'copy']]]), $granted);
+    trackerPost(trackerBeacon(['type' => 'exit', 'exit_reason' => 'pagehide', 'exit_url' => 'https://example.com/']), $granted);
+    trackerPost(trackerBeacon(['type' => '404', 'referrer_origin' => 'https://www.bing.com', 'ref' => null, 'expected_url' => 'https://example.com/nope']), $granted);
+
+    [$outbound, $download, $custom, $exit, $missing] = Queue::pushed(ForwardEvent::class)->map->event->all();
+
+    expect($outbound['evt'])->toBe(['name' => 'outbound_click', 'props' => ['href' => 'https://example.com/']])
+        ->and($download['evt'])->toBe(['name' => 'download_click', 'props' => ['href' => '/files/report.pdf']])
+        ->and($custom['evt'])->toBe(['name' => 'share', 'props' => ['via' => 'copy']])
+        ->and($exit)->toMatchArray(['type' => 'exit', 'exit_reason' => 'pagehide', 'exit_url' => 'https://example.com/'])
+        ->and($exit)->not->toHaveKey('evt')
+        ->and($missing)->toMatchArray(['type' => '404', 'ref' => 'https://www.bing.com'])
+        ->and($missing)->not->toHaveKey('expected_url');
+});
+
+it('drops a click or scroll event whose category is off, still answering 204', function (string $name, string $country, string $cookie, bool $kept) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => $name, 'props' => ['href' => 'https://example.com/']]]), $cookie, trackerViaProxy(['HTTP_CF_IPCOUNTRY' => $country]))
+        ->assertNoContent();
+
+    $kept ? Queue::assertPushed(ForwardEvent::class, 1) : Queue::assertNothingPushed();
+})->with([
+    'outbound, analytics only' => ['outbound_click', 'NL', 'v=3&a=1', false],
+    'outbound, granted' => ['outbound_click', 'NL', 'v=3&a=1&om=1', true],
+    'outbound, only downloads granted' => ['outbound_click', 'NL', 'v=3&a=1&dl=1', false],
+    'download, analytics only' => ['download_click', 'NL', 'v=3&a=1', false],
+    'download, granted' => ['download_click', 'NL', 'v=3&a=1&dl=1', true],
+    'download, no banner default (MA)' => ['download_click', 'MA', '', true],
+    'download, rejected (MA)' => ['download_click', 'MA', 'v=3&a=1&dl=0', false],
+    'scroll, everything granted' => ['scroll_depth', 'NL', 'v=3&a=1&sd=1&om=1&dl=1&utm=1', false],
+    'scroll, no banner default (MA)' => ['scroll_depth', 'MA', '', false],
+]);
+
+it('sends the country but no region at tier zero', function () {
+    trackerBoot();
+    Queue::fake();
+    $server = trackerViaProxy(['HTTP_CF_REGION_CODE' => 'ZH']);
+
+    trackerPost(trackerBeacon(), '', $server)->assertNoContent();
+    trackerPost(trackerBeacon(), 'v=3&a=1', $server)->assertNoContent();
+
+    [$tierZero, $tierOne] = Queue::pushed(ForwardEvent::class)->map->event->all();
+
+    expect($tierZero)->toMatchArray(['tier' => 0, 'country' => 'NL', 'region' => null])
+        ->and($tierOne)->toMatchArray(['tier' => 1, 'country' => 'NL', 'region' => 'ZH']);
+});
+
+it('drops a beacon Fulmo would refuse, still answering 204', function (string $body) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost($body)->assertNoContent();
+
+    Queue::assertNothingPushed();
+})->with([
+    'not json' => ['nope'],
+    'a list' => ['[1,2]'],
+    'unknown type' => [(string) json_encode(['type' => 'click', 'ts' => 1])],
+    'no timestamp' => [(string) json_encode(['type' => 'page_view', 'ts' => null])],
+    'stale timestamp' => [(string) json_encode(['type' => 'page_view', 'ts' => 1_000])],
+]);
+
+it('drops a tier one beacon without a valid session id', function (mixed $sid) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['sid' => $sid]), 'v=3&a=1')->assertNoContent();
+
+    Queue::assertNothingPushed();
+})->with([
+    'none' => [null],
+    'bad characters' => ['a b'],
+]);
+
+it('marks a GPC request and sends no gpc key without the header', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(), 'v=3&a=1', ['HTTP_SEC_GPC' => '1'])->assertNoContent();
+    trackerPost(trackerBeacon(), 'v=3&a=1', ['HTTP_SEC_GPC' => '0'])->assertNoContent();
+
+    [$withGpc, $withoutGpc] = Queue::pushed(ForwardEvent::class)->map->event->all();
+
+    expect($withGpc['gpc'])->toBeTrue()
+        ->and($withGpc['consent_flags']['mk'])->toBe(0)
+        ->and($withoutGpc)->not->toHaveKey('gpc');
+});
+
+it('answers 204 and forwards nothing for an empty or oversized body', function (string $body) {
+    trackerBoot(['fulmo-forwarder.routes.max_body_bytes' => 64]);
+    Queue::fake();
+
+    trackerPost($body)->assertNoContent();
+
+    Queue::assertNothingPushed();
+})->with([
+    'empty' => [''],
+    'oversized' => [str_repeat('x', 65)],
+]);
+
+it('answers 204 and forwards nothing while the site is empty', function () {
+    trackerBoot(['fulmo-forwarder.site' => '']);
+    Queue::fake();
+
+    trackerPost(trackerBeacon())->assertNoContent();
+
+    Queue::assertNothingPushed();
+});
+
+it('answers 204 when queueing fails', function () {
+    trackerBoot();
+    Queue::shouldReceive('connection')->andThrow(new RuntimeException('queue down'));
+
+    trackerPost(trackerBeacon())->assertNoContent();
+});

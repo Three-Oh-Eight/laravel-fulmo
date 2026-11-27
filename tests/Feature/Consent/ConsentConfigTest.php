@@ -1,0 +1,290 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\Route;
+
+require_once __DIR__.'/helpers.php';
+
+/*
+| GET {consent_prefix}/config (fulmo.consent.config) and GET {prefix}/config
+| (fulmo.config): the configuration the consent banner and track.js boot from.
+*/
+
+beforeEach(fn () => consentBoot());
+
+afterEach(fn () => consentReset());
+
+it('ignores forged geo headers sent straight to the origin', function () {
+    consentConfigGet(['CF-IPCountry' => 'MA', 'CF-Region-Code' => 'CA'], CONSENT_DIRECT_IP)
+        ->assertOk()
+        ->assertJson([
+            'strategy' => 'strict_optin',
+            'region' => 'EU',
+            'country' => null,
+            'state' => null,
+            'showBanner' => true,
+            'bannerType' => 'optin_strict',
+        ]);
+});
+
+it('ignores forged geo headers even with a forwarded edge address', function () {
+    consentConfigGet(['CF-IPCountry' => 'MA', 'X-Forwarded-For' => CONSENT_EDGE_IP], CONSENT_DIRECT_IP)
+        ->assertOk()
+        ->assertJson(['strategy' => 'strict_optin', 'country' => null]);
+});
+
+it('is named and answers the edge shape field for field', function () {
+    expect(route('fulmo.consent.config', absolute: false))->toBe('/consent/config');
+
+    $json = consentConfigGet(['CF-IPCountry' => 'NL'])->assertOk()->json();
+
+    expect(array_keys($json))->toBe([
+        'site', 'endpoint', 'ttlSec', 'version', 'cacheKey', 'sessionTtlSec', 'fields', 'collect',
+        'region', 'country', 'state', 'requireConsent', 'strategy', 'showBanner', 'bannerType',
+        'tier0Allowed', 'requiresExplicitConsent', 'supportsGpc', 'gpcDetected', 'accentColor', 'categories', 'translations',
+    ])
+        ->and($json['site'])->toBe(CONSENT_SITE)
+        ->and($json['categories'])->toBe(['a', 'om', 'dl'])
+        ->and($json['accentColor'])->toBe('')
+        ->and($json['endpoint'])->toBe('/e')
+        ->and($json['ttlSec'])->toBe(600)
+        ->and($json['sessionTtlSec'])->toBe(1800)
+        ->and($json['fields'])->toBe(['url' => 'path', 'ref' => 'path', 'pathMax' => 1024])
+        ->and($json['collect'])->toBe(['pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false]);
+});
+
+it('resolves each strategy from the trusted geo headers', function (array $headers, string $strategy, string $region, ?string $country, ?string $state, bool $showBanner, string $bannerType, bool $tier0, bool $explicit, bool $gpcSupport) {
+    consentConfigGet($headers)->assertOk()->assertJson([
+        'strategy' => $strategy,
+        'region' => $region,
+        'country' => $country,
+        'state' => $state,
+        'requireConsent' => $region === 'EU',
+        'showBanner' => $showBanner,
+        'bannerType' => $bannerType,
+        'tier0Allowed' => $tier0,
+        'requiresExplicitConsent' => $explicit,
+        'supportsGpc' => $gpcSupport,
+        'gpcDetected' => false,
+    ]);
+})->with([
+    'eu (NL)' => [['CF-IPCountry' => 'NL', 'CF-Region-Code' => 'NH'], 'eu_standard', 'EU', 'NL', 'NH', true, 'optin', true, false, false],
+    'eu without a region (NL)' => [['CF-IPCountry' => 'NL'], 'eu_standard', 'EU', 'NL', null, true, 'optin', true, false, false],
+    'strict (DE)' => [['CF-IPCountry' => 'DE'], 'strict_optin', 'EU', 'DE', null, true, 'optin_strict', false, true, false],
+    'us opt-out state (CA)' => [['CF-IPCountry' => 'US', 'CF-Region-Code' => 'CA'], 'us_optout', 'US', 'US', 'CA', true, 'optout', true, false, true],
+    'us without a state' => [['CF-IPCountry' => 'US'], 'us_optout', 'US', 'US', null, true, 'optout', true, false, true],
+    'us other state (NY)' => [['CF-IPCountry' => 'US', 'CF-Region-Code' => 'NY'], 'notice_only', 'US', 'US', 'NY', false, 'none', true, false, false],
+    'notice only (JP)' => [['CF-IPCountry' => 'JP'], 'notice_only', 'OTHER', 'JP', null, false, 'none', true, false, false],
+    'rest of the world (MA)' => [['CF-IPCountry' => 'MA'], 'notice_only', 'OTHER', 'MA', null, false, 'none', true, false, false],
+    'tor (T1)' => [['CF-IPCountry' => 'T1'], 'strict_optin', 'EU', null, null, true, 'optin_strict', false, true, false],
+    'unknown (XX)' => [['CF-IPCountry' => 'XX'], 'strict_optin', 'EU', null, null, true, 'optin_strict', false, true, false],
+    'no geo header' => [[], 'strict_optin', 'EU', null, null, true, 'optin_strict', false, true, false],
+    'lower case' => [['CF-IPCountry' => 'us', 'CF-Region-Code' => 'tx'], 'us_optout', 'US', 'US', 'TX', true, 'optout', true, false, true],
+    'region name instead of a code' => [['CF-IPCountry' => 'US', 'CF-Region-Code' => 'Texas'], 'us_optout', 'US', 'US', null, true, 'optout', true, false, true],
+]);
+
+it('reads geo only from the configured header names', function () {
+    config(['fulmo-forwarder.consent.trusted_geo_headers' => ['country' => 'X-Geo-Country', 'region' => 'X-Geo-Region']]);
+
+    // The default Cloudflare names are no longer believed.
+    consentConfigGet(['CF-IPCountry' => 'US', 'CF-Region-Code' => 'CA'])
+        ->assertOk()
+        ->assertJson(['country' => null, 'state' => null, 'strategy' => 'strict_optin']);
+
+    consentConfigGet(['X-Geo-Country' => 'US', 'X-Geo-Region' => 'tx', 'CF-IPCountry' => 'NL'])
+        ->assertOk()
+        ->assertJson(['country' => 'US', 'state' => 'TX', 'strategy' => 'us_optout']);
+});
+
+it('ignores a region header when the region name is configured as null', function () {
+    config(['fulmo-forwarder.consent.trusted_geo_headers' => ['country' => 'CF-IPCountry', 'region' => null]]);
+
+    consentConfigGet(['CF-IPCountry' => 'US', 'CF-Region-Code' => 'NY'])
+        ->assertOk()
+        ->assertJson(['country' => 'US', 'state' => null, 'strategy' => 'us_optout']);
+});
+
+it('reports a GPC signal and keeps the US opt-out banner for it', function () {
+    consentConfigGet(['CF-IPCountry' => 'US', 'CF-Region-Code' => 'CA', 'Sec-GPC' => '1'])
+        ->assertOk()
+        ->assertJson(['gpcDetected' => true, 'supportsGpc' => true, 'strategy' => 'us_optout']);
+
+    consentConfigGet(['CF-IPCountry' => 'US', 'Sec-GPC' => '0'])->assertJson(['gpcDetected' => false]);
+});
+
+it('offers the configured categories in canonical order, ignoring unknown ids', function (mixed $configured, array $offered) {
+    config(['fulmo-forwarder.consent.categories' => $configured]);
+
+    consentConfigGet()->assertOk()->assertJsonPath('categories', $offered);
+})->with([
+    'default' => [['a', 'om', 'dl'], ['a', 'om', 'dl']],
+    'mixed up with junk' => [['dl', 'a', 'bogus', 7, 'a', 'OM'], ['a', 'dl']],
+    'nothing valid' => [['nope'], []],
+    'not a list' => ['a', ['a', 'sd', 'om', 'dl', 'utm']],
+    'unset' => [null, ['a', 'sd', 'om', 'dl', 'utm']],
+]);
+
+it('leaves out every never_offered category, whatever categories says', function () {
+    config([
+        'fulmo-forwarder.consent.categories' => ['a', 'sd', 'om', 'dl', 'utm'],
+        'fulmo-forwarder.consent.never_offered' => ['om', 'utm'],
+    ]);
+
+    consentConfigGet()->assertOk()->assertJsonPath('categories', ['a', 'sd', 'dl']);
+});
+
+it('never opens a category that never_offered closes, also in the collect gates', function () {
+    config(['fulmo-forwarder.consent.never_offered' => ['om']]);
+
+    test()->withUnencryptedCookie('fulmo_consent', 'v=3&a=1&om=1&dl=0');
+
+    consentConfigGet(['CF-IPCountry' => 'NL'])
+        ->assertOk()
+        ->assertJsonPath('categories', ['a', 'dl'])
+        ->assertJsonPath('collect.events', false);
+});
+
+it('caps the tier with consent.max_tier, which closes the utm gate', function () {
+    config(['fulmo-forwarder.consent.categories' => ['a', 'om', 'dl', 'utm']]);
+    $cookie = 'v=3&a=1&utm=1';
+
+    test()->withUnencryptedCookie('fulmo_consent', $cookie);
+    consentConfigGet(['CF-IPCountry' => 'NL'])->assertJsonPath('collect.utm', true);
+
+    config(['fulmo-forwarder.consent.max_tier' => 1]);
+    consentConfigGet(['CF-IPCountry' => 'NL'])->assertJsonPath('collect.utm', false);
+});
+
+it('is never kept by a shared cache', function () {
+    $response = consentConfigGet()->assertOk();
+
+    expect((string) $response->headers->get('Cache-Control'))->toContain('private')->toContain('no-store')->not->toContain('public')->not->toContain('no-cache')
+        ->and($response->headers->get('Cloudflare-CDN-Cache-Control'))->toBe('no-store')
+        ->and($response->headers->get('CDN-Cache-Control'))->toBe('no-store')
+        ->and((string) $response->headers->get('Vary'))->toContain('Accept-Language')->toContain('Sec-GPC')->toContain('Cookie')
+        ->and($response->headers->get('Content-Type'))->toContain('application/json');
+});
+
+it('derives the collect gates from the resolved consent, scroll depth and utm off while not offered', function (string $country, string $cookie, bool $events) {
+    if ($cookie !== '') {
+        test()->withUnencryptedCookie('fulmo_consent', $cookie);
+    }
+
+    consentConfigGet(['CF-IPCountry' => $country])->assertJsonPath('collect', [
+        'pageView' => true, 'events' => $events, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false,
+    ]);
+})->with([
+    'eu, no choice' => ['NL', '', false],
+    'eu, analytics only' => ['NL', 'v=3&a=1', false],
+    'eu, outbound clicks' => ['NL', 'v=3&a=1&om=1', true],
+    'eu, downloads' => ['NL', 'v=3&a=1&dl=1', true],
+    'eu, everything incl. sd and utm' => ['NL', 'v=3&a=1&sd=1&om=1&dl=1&utm=1&mk=1', true],
+    'eu, rejected' => ['NL', 'v=3&a=0&om=0&dl=0', false],
+    'no banner (MA), no choice' => ['MA', '', true],
+    'no banner (MA), rejected' => ['MA', 'v=3&a=0&om=0&dl=0', false],
+    'us opt-out, no choice' => ['US', '', true],
+    'strict (DE), no choice' => ['DE', '', false],
+]);
+
+it('opens scroll depth and utm when the site offers them and the visitor chose them', function () {
+    config(['fulmo-forwarder.consent.categories' => ['a', 'sd', 'om', 'dl', 'utm']]);
+
+    test()->withUnencryptedCookie('fulmo_consent', 'v=3&a=1&sd=1&utm=1');
+
+    consentConfigGet(['CF-IPCountry' => 'NL'])->assertJsonPath('collect', [
+        'pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => true, 'utm' => true, 'hashAsPage' => false,
+    ]);
+});
+
+it('serves the banner copy in banner.locale with the configured links', function () {
+    config([
+        'fulmo-forwarder.banner.locale' => 'nl',
+        'fulmo-forwarder.banner.privacy_url' => 'https://example.com/privacy',
+        'fulmo-forwarder.banner.imprint_url' => 'https://example.com/imprint',
+    ]);
+
+    $json = consentConfigGet()->assertOk()->json('translations');
+
+    expect($json['locale'])->toBe('nl')
+        ->and($json['strings'])->toMatchArray(trans('fulmo::consent_banner', [], 'nl'))
+        ->and($json['strings']['privacy_url'])->toBe('https://example.com/privacy')
+        ->and($json['strings']['imprint_url'])->toBe('https://example.com/imprint')
+        ->and($json['strings']['forget_url'])->toBe('');
+});
+
+it('falls back to the application locale, then to English', function () {
+    app()->setLocale('de');
+    expect(consentConfigGet()->json('translations.locale'))->toBe('de');
+
+    config(['fulmo-forwarder.banner.locale' => 'xx']);
+    expect(consentConfigGet()->json('translations.locale'))->toBe('en');
+});
+
+it('passes on the accent colour only when it is a #rrggbb value', function (mixed $accent, string $expected) {
+    config(['fulmo-forwarder.banner.accent' => $accent]);
+
+    consentConfigGet()->assertOk()->assertJsonPath('accentColor', $expected);
+})->with([
+    'valid' => ['#6a3fd4', '#6a3fd4'],
+    'short form' => ['#fff', ''],
+    'a name' => ['red', ''],
+    'null' => [null, ''],
+]);
+
+it('answers the tracker config with the banner config', function () {
+    expect(route('fulmo.config', absolute: false))->toBe('/fulmo/config');
+
+    $this->getJson('/fulmo/config')
+        ->assertOk()
+        ->assertJsonPath('endpoint', '/e')
+        ->assertJsonPath('site', CONSENT_SITE)
+        ->assertJsonPath('categories', ['a', 'om', 'dl']);
+});
+
+it('limits the config fetches from one address to 120 a minute', function () {
+    foreach (range(1, 120) as $ignored) {
+        consentConfigGet()->assertOk();
+    }
+
+    consentConfigGet()->assertTooManyRequests();
+
+    // Another address has its own budget.
+    consentConfigGet(ip: '172.70.1.11')->assertOk();
+});
+
+it('answers 404 while the forwarder is disabled, on both config routes', function () {
+    config(['fulmo-forwarder.enabled' => false]);
+
+    consentConfigGet()->assertNotFound();
+    consentConfigGet(url: '/fulmo/config')->assertNotFound();
+});
+
+it('follows a custom consent prefix and leaves the default path unrouted', function () {
+    consentReset();
+    $this->refreshApplication();
+    consentBoot(['routes.consent_prefix' => 'privacy/banner']);
+
+    expect(route('fulmo.consent.config', absolute: false))->toBe('/privacy/banner/config');
+
+    consentConfigGet(url: '/privacy/banner/config')->assertOk()->assertJsonPath('site', CONSENT_SITE);
+    consentConfigGet(url: '/consent/config')->assertNotFound();
+});
+
+it('follows a custom tracker prefix for the shared config route', function () {
+    consentReset();
+    $this->refreshApplication();
+    consentBoot(['routes.prefix' => 'stats']);
+
+    consentConfigGet(url: '/stats/config')->assertOk();
+    consentConfigGet(url: '/fulmo/config')->assertNotFound();
+});
+
+it('strips routes.without_middleware from the POST routes only', function () {
+    consentReset();
+    $this->refreshApplication();
+    consentBoot(['routes.without_middleware' => ['App\\Http\\Middleware\\Probe', '', 7]]);
+
+    expect(Route::getRoutes()->getByName('fulmo.consent.log')->excludedMiddleware())->toBe(['App\\Http\\Middleware\\Probe'])
+        ->and(Route::getRoutes()->getByName('fulmo.consent.config')->excludedMiddleware())->toBe([]);
+});

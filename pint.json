@@ -1,0 +1,12 @@
+{
+    "preset": "laravel",
+    "rules": {
+        "concat_space": {
+            "spacing": "none"
+        },
+        "ordered_imports": {
+            "sort_algorithm": "alpha"
+        },
+        "declare_strict_types": false
+    }
+}

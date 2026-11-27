@@ -1,0 +1,81 @@
+{
+    "name": "three_oh_eight/laravel-fulmo",
+    "description": "Laravel forwarder for Fulmo: consent banner, signed analytics beacons and consent proof delivery",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "laravel",
+        "fulmo",
+        "analytics",
+        "consent",
+        "gdpr",
+        "privacy"
+    ],
+    "homepage": "https://github.com/Three-Oh-Eight/laravel-fulmo",
+    "support": {
+        "issues": "https://github.com/Three-Oh-Eight/laravel-fulmo/issues",
+        "source": "https://github.com/Three-Oh-Eight/laravel-fulmo"
+    },
+    "authors": [
+        {
+            "name": "Christoph Kempen",
+            "email": "christoph@downsized.nl"
+        }
+    ],
+    "require": {
+        "php": "^8.5",
+        "illuminate/bus": "^13.0",
+        "illuminate/cache": "^13.0",
+        "illuminate/console": "^13.0",
+        "illuminate/contracts": "^13.0",
+        "illuminate/cookie": "^13.0",
+        "illuminate/database": "^13.0",
+        "illuminate/http": "^13.0",
+        "illuminate/queue": "^13.0",
+        "illuminate/routing": "^13.0",
+        "illuminate/support": "^13.0",
+        "illuminate/translation": "^13.0",
+        "illuminate/view": "^13.0"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.15",
+        "laravel/pint": "^1.32.3",
+        "orchestra/testbench": "^11.3",
+        "pestphp/pest": "^5.3",
+        "pestphp/pest-plugin-laravel": "^5.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "ThreeOhEight\\Fulmo\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "ThreeOhEight\\Fulmo\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "vendor/bin/pest",
+        "test:types": "vendor/bin/phpstan analyse --memory-limit=2G",
+        "lint": "vendor/bin/pint",
+        "lint:test": "vendor/bin/pint --test"
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "ThreeOhEight\\Fulmo\\FulmoServiceProvider"
+            ],
+            "aliases": {
+                "Fulmo": "ThreeOhEight\\Fulmo\\Facades\\Fulmo"
+            }
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

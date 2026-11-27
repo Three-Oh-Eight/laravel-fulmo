@@ -1,0 +1,4 @@
+# Read by Larastan when it boots the application for static analysis. Package
+# discovery there only covers vendor packages, never this root package.
+providers:
+  - ThreeOhEight\Fulmo\FulmoServiceProvider
