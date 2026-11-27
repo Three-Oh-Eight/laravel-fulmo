@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-27
+
+### Added
+
+- `consent.enabled` (`FULMO_CONSENT_ENABLED`, default `true`) and `Fulmo::consentEnabled()`: switches the consent banner bundle tag and the `consent/config` and `consent/consent-log` routes off (404) when false.
+
+### Fixed
+
+- `enabled` (`FULMO_TRACKER_ENABLED`) gated all four routes and the whole `<x-fulmo::tracker />` component. As in the apps the package was ported from, it now switches the tracker only (the `{prefix}/e` beacon, the inline loader and `Fulmo::cspSources()`); the consent banner and its routes are served with the tracker off, and `GET {prefix}/config` answers while the tracker or the consent side is on.
+
 ## [0.1.0] - 2026-11-27
 
 ### Added
@@ -21,5 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/releases/tag/v0.1.0

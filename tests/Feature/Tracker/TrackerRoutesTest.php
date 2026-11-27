@@ -30,12 +30,12 @@ it('names the tracker routes', function () {
         ->and(route('fulmo.config', absolute: false))->toBe('/fulmo/config');
 });
 
-it('is not found while the forwarder is disabled', function () {
+it('refuses beacons but keeps serving the config while the tracker is disabled', function () {
     trackerBoot(['fulmo-forwarder.enabled' => false]);
     Queue::fake();
 
     trackerPost(trackerBeacon())->assertNotFound();
-    $this->get('/fulmo/config')->assertNotFound();
+    $this->get('/fulmo/config')->assertOk();
 
     Queue::assertNothingPushed();
 });

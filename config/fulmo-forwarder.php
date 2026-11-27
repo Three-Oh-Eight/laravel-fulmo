@@ -9,7 +9,9 @@ return [
     | Forwarder
     |--------------------------------------------------------------------------
     |
-    | enabled switches the tracker routes and the loader off as a whole. site
+    | enabled switches the tracker on: the beacon route, the inline loader
+    | that injects track.js and its CSP source. The consent banner and its
+    | routes do not depend on it (consent.enabled switches those). site
     | is the tag's data-site (host only, no scheme) and the only `s` a beacon
     | or consent-log POST may carry. script_url is Fulmo's track.js, injected
     | only after the visitor grants Analytics.
@@ -121,6 +123,9 @@ return [
     | Consent
     |--------------------------------------------------------------------------
     |
+    | enabled switches the consent side on: the banner bundle tag and the
+    | consent config and consent-log routes, served whether the tracker is
+    | on or not; false answers 404 there and renders no banner.
     | max_tier caps the consent tier a beacon may carry (0 to 2). categories
     | are the optional categories this site offers (a subset of a, sd, om,
     | dl, utm, mk; core is implied; not an array means all but mk) and
@@ -139,6 +144,8 @@ return [
     */
 
     'consent' => [
+        'enabled' => (bool) env('FULMO_CONSENT_ENABLED', true),
+
         'max_tier' => 2,
 
         'categories' => ['a', 'om', 'dl'],

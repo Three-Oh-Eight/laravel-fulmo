@@ -290,8 +290,16 @@ it('refuses every record while no site is configured', function () {
     expect(ConsentOutbox::query()->count())->toBe(0);
 });
 
-it('answers 404 while the forwarder is disabled', function () {
+it('stores proofs while the tracker is disabled', function () {
     config(['fulmo-forwarder.enabled' => false]);
+
+    consentLogPostJson(consentLogBody())->assertStatus(202);
+
+    expect(ConsentOutbox::query()->count())->toBe(1);
+});
+
+it('answers 404 while the consent side is disabled', function () {
+    config(['fulmo-forwarder.consent.enabled' => false]);
 
     consentLogPostJson(consentLogBody())->assertNotFound();
 

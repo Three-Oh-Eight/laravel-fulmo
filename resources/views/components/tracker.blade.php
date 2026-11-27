@@ -4,9 +4,12 @@
 
     The banner bundle is published to public/vendor/fulmo (VERSION records the
     build) and boots itself from the consent config route, whose answer follows
-    the visitor's geo (ConsentStrategy). Nothing renders while the forwarder is
-    off. track.js keeps a session id in localStorage (fulmo_sid) and sends a
-    load beacon, so it is never a plain <script src> tag: this inline loader
+    the visitor's geo (ConsentStrategy). The bundle renders while the consent
+    side is on (consent.enabled), whether the tracker is on or not; the loader
+    only while the tracker is (enabled, plus a site and a script url), and it
+    waits for the bundle, so without the bundle it never injects track.js.
+    track.js keeps a session id in localStorage (fulmo_sid) and sends a load
+    beacon, so it is never a plain <script src> tag: this inline loader
     injects it once the bundle reports the Analytics (`a`) category on, with
     data-base pointing at this origin so its config and beacons stay
     first-party, and with this script's nonce.
@@ -18,9 +21,11 @@
     go. Both script tags carry the nonce from fulmo-forwarder.csp_nonce.
 --}}
 @php($fulmo = app(\ThreeOhEight\Fulmo\Fulmo::class))
-@if ($fulmo->enabled())
+@if ($fulmo->consentEnabled() || $fulmo->trackerEnabled())
     @php($fulmoNonce = $fulmo->cspNonce())
-    <script src="/vendor/fulmo/fulmo-consent.min.js" defer data-site="{{ $fulmo->site() }}" data-base="{{ $fulmo->consentBase() }}" data-auto @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif></script>
+    @if ($fulmo->consentEnabled())
+        <script src="/vendor/fulmo/fulmo-consent.min.js" defer data-site="{{ $fulmo->site() }}" data-base="{{ $fulmo->consentBase() }}" data-auto @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif></script>
+    @endif
     @if ($fulmo->trackerEnabled())
         <script data-fulmo-tracker @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif>
             (function () {

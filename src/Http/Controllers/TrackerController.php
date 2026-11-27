@@ -28,7 +28,7 @@ use Throwable;
  * is never serialized. That is the mode for an in-process transport.
  *
  * The answer is silent: 204 for every beacon, kept, dropped, oversized or
- * failing to forward. 404 while the forwarder is off (EnsureEnabled), 413
+ * failing to forward. 404 while the tracker is off (EnsureEnabled), 413
  * when Content-Length already declares more than routes.max_body_bytes
  * (RejectOversizedBody), 429 from the fulmo-tracker limiter.
  */

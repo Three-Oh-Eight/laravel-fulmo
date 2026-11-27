@@ -74,8 +74,23 @@ it('follows the configured prefixes in data-base', function () {
         ->and(trackerLoader($html))->toMatch('#var base = [\'"]\\\\?/analytics\\\\?/t[\'"];#');
 });
 
-it('renders nothing while the forwarder is disabled', function () {
-    expect(trim(trackerRender(['fulmo-forwarder.enabled' => false])))->toBe('');
+it('renders the bundle but no loader while the tracker is disabled', function () {
+    $html = trackerRender(['fulmo-forwarder.enabled' => false]);
+
+    expect(trackerConsentTag($html))->not->toBeNull()
+        ->and($html)->not->toContain('data-fulmo-tracker')
+        ->and($html)->not->toContain('track.js');
+});
+
+it('renders nothing with the tracker and the consent side disabled', function () {
+    expect(trim(trackerRender(['fulmo-forwarder.enabled' => false, 'fulmo-forwarder.consent.enabled' => false])))->toBe('');
+});
+
+it('renders the loader but no bundle while only the consent side is disabled', function () {
+    $html = trackerRender(['fulmo-forwarder.consent.enabled' => false]);
+
+    expect(trackerConsentTag($html))->toBeNull()
+        ->and(trackerLoader($html))->not->toBeNull();
 });
 
 it('renders the bundle but no loader without a site or a script url', function (array $config) {

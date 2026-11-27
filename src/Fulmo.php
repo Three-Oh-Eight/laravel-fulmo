@@ -34,11 +34,23 @@ class Fulmo
     public function __construct(private readonly Container $app) {}
 
     /**
-     * Whether the forwarder is switched on in configuration.
+     * Whether the tracker is switched on (fulmo-forwarder.enabled,
+     * FULMO_TRACKER_ENABLED): it gates POST {prefix}/e. The consent side does
+     * not depend on it; see consentEnabled().
      */
     public function enabled(): bool
     {
         return (bool) config('fulmo-forwarder.enabled', false);
+    }
+
+    /**
+     * Whether the consent side is switched on (fulmo-forwarder.consent.enabled,
+     * FULMO_CONSENT_ENABLED, default true): the banner bundle tag and the
+     * consent config and consent-log routes, whatever enabled() says.
+     */
+    public function consentEnabled(): bool
+    {
+        return (bool) config('fulmo-forwarder.consent.enabled', true);
     }
 
     /** The site Fulmo knows this app by: the tags' data-site and every event's `s`. */
@@ -52,7 +64,10 @@ class Fulmo
         return trim((string) config('fulmo-forwarder.script_url', ''));
     }
 
-    /** Whether the inline loader may inject track.js at all. */
+    /**
+     * Whether the inline loader renders and may inject track.js: enabled()
+     * plus a site and a script URL. It also decides cspSources().
+     */
     public function trackerEnabled(): bool
     {
         return $this->enabled() && $this->site() !== '' && $this->scriptUrl() !== '';
@@ -77,7 +92,9 @@ class Fulmo
      * and track.js's configuration; POST {consent_prefix}/consent-log takes a
      * consent proof and POST {prefix}/e a beacon. The two POSTs are sent with
      * credentials omitted, so routes.without_middleware (session, CSRF) is
-     * stripped from them. EnsureEnabled and RejectOversizedBody run first.
+     * stripped from them. EnsureEnabled and RejectOversizedBody run first:
+     * the consent routes answer while consentEnabled(), the beacon while
+     * enabled() (the tracker), and GET {prefix}/config while either is on.
      */
     public function routes(): void
     {
@@ -88,7 +105,7 @@ class Fulmo
 
         Route::prefix(trim($this->consentBase(), '/'))
             ->name('fulmo.consent.')
-            ->middleware(EnsureEnabled::class)
+            ->middleware(EnsureEnabled::class.':'.EnsureEnabled::CONSENT)
             ->group(function () use ($without): void {
                 Route::get('config', ConsentConfigController::class)
                     ->middleware('throttle:'.self::CONSENT_CONFIG_LIMITER)
@@ -105,14 +122,17 @@ class Fulmo
 
         Route::prefix(trim($this->trackerBase(), '/'))
             ->name('fulmo.')
-            ->middleware(EnsureEnabled::class)
             ->group(function () use ($without): void {
                 Route::get('config', ConsentConfigController::class)
-                    ->middleware('throttle:'.self::CONSENT_CONFIG_LIMITER)
+                    ->middleware([
+                        EnsureEnabled::class.':'.EnsureEnabled::ANY,
+                        'throttle:'.self::CONSENT_CONFIG_LIMITER,
+                    ])
                     ->name('config');
 
                 Route::post('e', TrackerController::class)
                     ->middleware([
+                        EnsureEnabled::class.':'.EnsureEnabled::TRACKER,
                         RejectOversizedBody::class,
                         'throttle:'.self::TRACKER_LIMITER,
                     ])

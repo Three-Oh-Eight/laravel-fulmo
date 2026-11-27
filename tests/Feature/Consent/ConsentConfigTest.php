@@ -253,8 +253,15 @@ it('limits the config fetches from one address to 120 a minute', function () {
     consentConfigGet(ip: '172.70.1.11')->assertOk();
 });
 
-it('answers 404 while the forwarder is disabled, on both config routes', function () {
+it('serves both config routes while the tracker is disabled', function () {
     config(['fulmo-forwarder.enabled' => false]);
+
+    consentConfigGet()->assertOk()->assertJsonPath('site', CONSENT_SITE);
+    consentConfigGet(url: '/fulmo/config')->assertOk();
+});
+
+it('answers 404 on both config routes with the consent side and the tracker off', function () {
+    config(['fulmo-forwarder.enabled' => false, 'fulmo-forwarder.consent.enabled' => false]);
 
     consentConfigGet()->assertNotFound();
     consentConfigGet(url: '/fulmo/config')->assertNotFound();

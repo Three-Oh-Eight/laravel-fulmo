@@ -76,7 +76,7 @@ With the defaults these are `/fulmo/e`, `/fulmo/config`, `/consent/config` and `
 
 - `routes.prefix` and `routes.consent_prefix` change the URI prefixes.
 - `routes.without_middleware` is a list of middleware class names stripped from the two POST routes. Use it when your application applies session, CSRF or similar middleware globally.
-- Every route runs `EnsureEnabled` first (404 while `enabled` is false). The two POST routes also run `RejectOversizedBody` and a rate limiter.
+- Every route runs `EnsureEnabled` first, which answers 404 while that route's side is off: `fulmo.event` while `enabled` (the tracker) is false, the two `fulmo.consent.*` routes while `consent.enabled` is false, and `fulmo.config` only when both are false. The consent routes are served with the tracker off, so a site can show the banner and collect consent proofs without tracking. The two POST routes also run `RejectOversizedBody` and a rate limiter.
 
 ### CSRF exception
 
@@ -112,7 +112,7 @@ All keys live in `config/fulmo-forwarder.php`.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `enabled` | `env('FULMO_TRACKER_ENABLED', false)` | Master switch. Gates all four routes (404 when off) and the Blade component. |
+| `enabled` | `env('FULMO_TRACKER_ENABLED', false)` | Tracker switch. Gates the beacon route (404 when off), the inline loader that injects `track.js` and `Fulmo::cspSources()`. The consent side has its own switch, `consent.enabled`. |
 | `site` | `env('FULMO_TRACKER_SITE', '')` | Host only, no scheme. The tag's `data-site` and the only `s` a beacon or consent proof may carry. |
 | `script_url` | `https://fulmo.io/js/track.js` | Fulmo's `track.js`, injected only after the visitor grants Analytics. |
 
@@ -162,6 +162,7 @@ A plain `http://` URL is refused outside the `local` and `testing` environments,
 
 | Key | Default | Meaning |
 |-----|---------|---------|
+| `enabled` | `env('FULMO_CONSENT_ENABLED', true)` | Consent switch. Gates the banner bundle tag and the `consent/config` and `consent/consent-log` routes (404 when off), independently of the tracker. |
 | `max_tier` | `2` | Highest consent tier a beacon may carry (0 to 2). |
 | `categories` | `['a', 'om', 'dl']` | Optional categories the site offers, a subset of `a`, `sd`, `om`, `dl`, `utm`, `mk`. `core` is implied. If the value is not an array, all categories but `mk` apply. |
 | `never_offered` | `[]` | Categories never shown, whatever `categories` says. |
@@ -236,7 +237,7 @@ Place the component in the `<head>` of every visitor layout:
 <x-fulmo::tracker />
 ```
 
-It renders the consent bundle tag (`/vendor/fulmo/fulmo-consent.min.js`) and an inline loader that injects `track.js` only after the visitor grants the Analytics category. Nothing renders while `enabled` is false. Both script tags carry the nonce when one is configured.
+It renders the consent bundle tag (`/vendor/fulmo/fulmo-consent.min.js`) and an inline loader that injects `track.js` only after the visitor grants the Analytics category. The bundle tag renders while `consent.enabled` is true, whether the tracker is on or not; the loader renders while `enabled` is true and a site and script URL are set, and without the bundle it never injects `track.js`. With both switches off nothing renders. Both script tags carry the nonce when one is configured.
 
 ### CSP nonce
 
@@ -334,7 +335,7 @@ Circuit breaker: a connection failure sets a cache flag for `transport.circuit_b
 - **Laravel Telescope** records HTTP client requests and queued jobs, which would capture `ip` and `ua`. Exclude your Fulmo host from the HTTP client watcher and `ThreeOhEight\Fulmo\Jobs\ForwardEvent` and `ForwardConsentProof` from the job watcher (for example with a `Telescope::filter` callback). Apply the same idea to any other request recorder.
 - **Trusted proxies.** Configure trusted proxies with explicit CIDRs, never `'*'`. The geo headers in `consent.trusted_geo_headers` are honoured only when the request comes from a trusted proxy. An untrusted request has unknown geo and fails closed to the strictest consent regime. Trusting every proxy would let any client choose its own regime.
 - **Rate limits.** The beacon route has a per-address and a global bucket (`limits.tracker_per_ip`, `limits.tracker_global`). The consent-log route has `limits.consent_log_per_ip` and a global `limits.consent_log`. The global buckets cap total load when many addresses act together. The consent config routes are limited to 120 requests per minute per address.
-- **The `enabled` switch** gates all four routes (they answer 404) and the Blade component.
+- **The `enabled` switch** turns the tracker off: the beacon route answers 404 and no loader renders, so `track.js` is never injected. The consent banner and its routes stay on unless `consent.enabled` is false.
 - Anyone can post a consent proof for a site id they can see. That only weakens the proof trail; a forged row cannot grant consent, because the browser decides from its own `fulmo_consent` cookie.
 
 ## Testing
