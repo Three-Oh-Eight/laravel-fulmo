@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-27
+
+### Changed
+
+- The vendored consent bundle (`public/fulmo-consent.min.js`) is the current Fulmo build. The banner's forget link now follows `banner.forget_url` instead of a hard-coded Fulmo address, and carries the site as `domain` and, when the visitor has a tracker id, that id as `id`. `window.FulmoConsent.forgetUrl()` returns the same URL for a link on the host's own pages (`""` when the link is hidden).
+- The bundle no longer creates or stores a tracker id (`fulmo_tid` in localStorage) before the visitor has consented; only `track.js` creates one, from consent tier 1. A consent proof made before that, such as a "reject all", is sent and stored without a tracker id.
+- Republish the assets after upgrading: `php artisan vendor:publish --tag=fulmo-assets --force`.
+
 ## [0.1.2] - 2026-11-27
 
 ### Added
@@ -41,7 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/releases/tag/v0.1.0

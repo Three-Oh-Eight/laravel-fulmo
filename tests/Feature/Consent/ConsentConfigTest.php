@@ -213,6 +213,13 @@ it('serves the banner copy in banner.locale with the configured links', function
         ->and($json['strings']['forget_url'])->toBe('');
 });
 
+it('passes banner.forget_url on to the bundle unchanged', function () {
+    config(['fulmo-forwarder.banner.forget_url' => ' https://fulmo.example.com/forget ']);
+
+    consentConfigGet()->assertOk()
+        ->assertJsonPath('translations.strings.forget_url', 'https://fulmo.example.com/forget');
+});
+
 it('falls back to the application locale, then to English', function () {
     app()->setLocale('de');
     expect(consentConfigGet()->json('translations.locale'))->toBe('de');

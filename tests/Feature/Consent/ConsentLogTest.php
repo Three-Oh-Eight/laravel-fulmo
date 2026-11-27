@@ -32,6 +32,20 @@ function consentLogOnlyRow(): ConsentOutbox
     return ConsentOutbox::query()->sole();
 }
 
+it('stores the reject all proof the bundle sends before any tracker id exists', function () {
+    // The exact body fulmo-consent.min.js posts on "reject all" at tier 0:
+    // no fulmo_tid in localStorage yet, so tracker_id is null.
+    consentLogPost('{"tracker_id":null,"consent_flags":{"v":3,"a":0,"sd":0,"om":0,"dl":0,"utm":0,"mk":0},"consent_source":"reject_all","policy_version":3}')
+        ->assertStatus(202);
+
+    $payload = consentLogOnlyRow()->payload;
+
+    expect($payload['tracker_id'])->toBeNull()
+        ->and($payload['consent_source'])->toBe('reject_all')
+        ->and($payload['consent_flags']['a'])->toBe(0)
+        ->and($payload['policy_version'])->toBe(3);
+});
+
 it('is named and stores the proof record Fulmo receives', function () {
     $this->travelTo('2026-11-11 12:00:00.123');
 

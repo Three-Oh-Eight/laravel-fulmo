@@ -183,7 +183,7 @@ A plain `http://` URL is refused outside the `local` and `testing` environments,
 | `accent` | `null` | Accent colour as `#rrggbb`. |
 | `privacy_url` | `null` | Privacy policy link, `null` hides it. |
 | `imprint_url` | `null` | Imprint link, `null` hides it. |
-| `forget_url` | `null` | Link to a page where visitors can withdraw consent, `null` hides it. |
+| `forget_url` | `null` | Link to a page where visitors can withdraw consent and ask for their data to be deleted, for example `https://fulmo.example.com/forget`; `null` hides it. Use an `https://` URL or a path starting with a single `/`. The bundle appends `domain` (the `site`) and, when the visitor has a tracker id (from consent tier 1), `id`, unless the URL already carries them. |
 
 ### `csp_nonce`
 
@@ -256,6 +256,23 @@ $scriptSrc = ["'self'", ...Fulmo::cspSources('script-src')];
 ```
 
 Beacons go to your own origin, so `connect-src 'self'` already covers them.
+
+### Banner and languages
+
+### Forget link on your own pages
+
+`window.FulmoConsent.forgetUrl()` returns the banner's forget link: `banner.forget_url` with `domain` and, when a tracker id exists, `id` appended. It returns `""` when the link is hidden. The URL comes from the consent config, so call it once the bundle has reported a choice, for example on a cookie page:
+
+```html
+<a id="forget-me" hidden>Delete my data</a>
+<script>
+document.addEventListener('DOMContentLoaded', () => FulmoConsent.onConsent(() => {
+    const url = FulmoConsent.forgetUrl(), link = document.getElementById('forget-me');
+    link.hidden = url === ''; if (url) link.href = url; }));
+</script>
+```
+
+The bundle tag is deferred, so `FulmoConsent` exists only from `DOMContentLoaded` on. Add the nonce to that inline script when your CSP requires one.
 
 ### Banner and languages
 
