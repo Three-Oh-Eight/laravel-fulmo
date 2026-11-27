@@ -30,12 +30,17 @@ use ThreeOhEight\Fulmo\Consent\ConsentGeo;
  * mk}` as 0/1), so those flags are clamped to the tier applied here. `gpc` is
  * sent as `true` only when the request carried `Sec-GPC: 1`.
  *
- * A tier 0 event alone carries `ip` (the visitor's address, only when it is a
- * valid IP) and `ua` (the User-Agent header, cut at 512), in transit only:
- * Fulmo truncates and hashes them into a daily cookieless visitor id and
- * discards both. At tier 1 and up neither is sent. Neither is ever logged.
+ * By default no event carries the visitor's address or user agent, so a tier
+ * 0 event holds nothing that identifies the visitor. Only with
+ * fulmo-forwarder.consent.cookieless_visitor_hash on does a tier 0 event carry
+ * `ip` (the visitor's address, only when it is a valid IP) and `ua` (the
+ * User-Agent header, cut at 512), in transit only: Fulmo truncates and hashes
+ * them into a daily cookieless visitor id and discards both. That is personal
+ * data sent without consent. At tier 1 and up neither is ever sent, and
+ * neither is ever logged.
  *
- * Never forwarded: a cookie, the address or user agent string above tier 0,
+ * Never forwarded: a cookie, the address or user agent string (above tier 0
+ * at all, at tier 0 unless the setting above is on),
  * geo beyond country and subdivision (ConsentGeo), and the device extras
  * track.js adds (scr, lang, tz, tz_offset_min, state, policy_version, and its
  * own `gpc`, which the header replaces). `s` is always fulmo-forwarder.site,
@@ -141,7 +146,7 @@ final class EventBuilder
             $event['gpc'] = true;
         }
 
-        if ($tier === 0) {
+        if ($tier === 0 && (bool) config('fulmo-forwarder.consent.cookieless_visitor_hash', false)) {
             $event += $this->cookielessVisitor($request);
         }
 
@@ -213,7 +218,8 @@ final class EventBuilder
     }
 
     /**
-     * The visitor's address and user agent for a tier 0 event, which Fulmo
+     * The visitor's address and user agent for a tier 0 event, added only
+     * when fulmo-forwarder.consent.cookieless_visitor_hash is on, which Fulmo
      * turns into a daily cookieless visitor hash and then discards. The
      * address is $request->ip() (the visitor behind a trusted proxy, see
      * TrustProxies), sent only when it is a valid IPv4 or IPv6 address; the

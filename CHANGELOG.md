@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-27
+
+### Added
+
+- `consent.cookieless_visitor_hash` (`FULMO_COOKIELESS_VISITOR_HASH`, default `false`): opt-in that adds the visitor's `ip` and `ua` to tier 0 events so Fulmo can derive a daily rotating visitor hash. This sends personal data without consent; enable it only with a legal basis and a matching privacy statement.
+
+### Changed
+
+- Tier 0 events (no consent) no longer carry the visitor's `ip` and `ua` by default, so they hold nothing that identifies the visitor and Fulmo computes no visitor hash for them. To restore the 0.1.1 behaviour, set `FULMO_COOKIELESS_VISITOR_HASH=true` (or `consent.cookieless_visitor_hash` to `true`). Events at tier 1 and 2 never carry `ip` or `ua`, as before.
+
 ## [0.1.1] - 2026-11-27
 
 ### Added
@@ -31,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/releases/tag/v0.1.0

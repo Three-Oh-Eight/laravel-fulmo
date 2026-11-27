@@ -172,6 +172,7 @@ A plain `http://` URL is refused outside the `local` and `testing` environments,
 | `run_seconds` | `45` | Time budget of one command run. |
 | `retention_days` | `30` | Forwarded or refused rows are pruned after this many days. |
 | `pending_retention_days` | `14` | Never delivered rows are pruned after this many days. |
+| `cookieless_visitor_hash` | `env('FULMO_COOKIELESS_VISITOR_HASH', false)` | Off: no event carries the visitor's IP address or user agent, at any tier. On: tier 0 events (no consent) carry `ip` and `ua` so Fulmo can derive a daily rotating visitor hash and discard them. That is personal data sent without consent; enable it only with a legal basis and a matching privacy statement. |
 | `trusted_geo_headers` | `['country' => 'CF-IPCountry', 'region' => 'CF-Region-Code']` | Header names carrying the visitor's ISO 3166-1 alpha-2 country and two-letter region. `region` may be `null`. Honoured only from a trusted proxy. |
 
 ### `banner`
@@ -198,7 +199,7 @@ Default `null`. See [Blade component and CSP nonce](#blade-component-and-csp-non
 | `after_response` | The job runs after the response is sent, in the same process. No worker needed. | Yes, through the job machinery |
 | `sync` | `ForwardEvent::handle()` is called directly inside the request. | Never |
 
-`ForwardEvent` and `ForwardConsentProof` implement `ShouldBeEncrypted`, so a tier 0 event carrying `ip` and `ua` never sits in plaintext in the queue store or in `failed_jobs`. The consequence: queued payloads are encrypted with `APP_KEY`, and jobs queued before a key rotation cannot be decrypted afterwards. Drain the queue before rotating the key. Alternatively list the old key in `APP_PREVIOUS_KEYS`. Every worker needs the same `APP_KEY` as the web process, or it cannot decrypt the jobs.
+`ForwardEvent` and `ForwardConsentProof` implement `ShouldBeEncrypted`, so a tier 0 event carrying `ip` and `ua` (only with `consent.cookieless_visitor_hash` on) never sits in plaintext in the queue store or in `failed_jobs`. The consequence: queued payloads are encrypted with `APP_KEY`, and jobs queued before a key rotation cannot be decrypted afterwards. Drain the queue before rotating the key. Alternatively list the old key in `APP_PREVIOUS_KEYS`. Every worker needs the same `APP_KEY` as the web process, or it cannot decrypt the jobs.
 
 `sync` is the only mode in which the event is never serialized. Use it with an in-process transport.
 
@@ -302,7 +303,7 @@ Rules for implementations:
 
 - Do not throw on an unreachable or refusing receiver; return a result. `error` is a short reason and must never contain the payload.
 - The delivery id is identical on every retry of the same item. Store at most once per id.
-- An in-process transport must not let exceptions carry the event out. A thrown exception can reach the exception handler, a failed job record or an error tracker with the event, including `ip` and `ua` at tier 0, attached. Catch everything and return a result.
+- An in-process transport must not let exceptions carry the event out. A thrown exception can reach the exception handler, a failed job record or an error tracker with the event, including `ip` and `ua` at tier 0 when `consent.cookieless_visitor_hash` is on, attached. Catch everything and return a result.
 - Pair an in-process event transport with `dispatch.mode = sync` so the event is never queued.
 
 ## Wire contract
@@ -330,9 +331,9 @@ Circuit breaker: a connection failure sets a cache flag for `transport.circuit_b
 
 ## Privacy and security notes
 
-- `ip` and `ua` leave the forwarder at consent tier 0 only, in transit, for Fulmo to truncate, hash and discard. They are never sent at tier 1 or higher, and the package never logs them. Log context carries only the status and the delivery id.
+- By default no event carries the visitor's IP address or user agent, at any tier, so a tier 0 event (no consent) holds nothing that identifies the visitor and Fulmo derives no visitor hash. Only with `consent.cookieless_visitor_hash` on do `ip` and `ua` leave the forwarder, at consent tier 0 only, in transit, for Fulmo to truncate, hash into a daily rotating visitor id and discard. That is personal data sent without consent: enable it only with a legal basis and a privacy statement that says so. They are never sent at tier 1 or higher, and the package never logs them. Log context carries only the status and the delivery id.
 - Consent records contain no IP address and no user agent.
-- **Laravel Telescope** records HTTP client requests and queued jobs, which would capture `ip` and `ua`. Exclude your Fulmo host from the HTTP client watcher and `ThreeOhEight\Fulmo\Jobs\ForwardEvent` and `ForwardConsentProof` from the job watcher (for example with a `Telescope::filter` callback). Apply the same idea to any other request recorder.
+- **Laravel Telescope** records HTTP client requests and queued jobs, which would capture `ip` and `ua` when `consent.cookieless_visitor_hash` is on, and the rest of each event in any case. Exclude your Fulmo host from the HTTP client watcher and `ThreeOhEight\Fulmo\Jobs\ForwardEvent` and `ForwardConsentProof` from the job watcher (for example with a `Telescope::filter` callback). Apply the same idea to any other request recorder.
 - **Trusted proxies.** Configure trusted proxies with explicit CIDRs, never `'*'`. The geo headers in `consent.trusted_geo_headers` are honoured only when the request comes from a trusted proxy. An untrusted request has unknown geo and fails closed to the strictest consent regime. Trusting every proxy would let any client choose its own regime.
 - **Rate limits.** The beacon route has a per-address and a global bucket (`limits.tracker_per_ip`, `limits.tracker_global`). The consent-log route has `limits.consent_log_per_ip` and a global `limits.consent_log`. The global buckets cap total load when many addresses act together. The consent config routes are limited to 120 requests per minute per address.
 - **The `enabled` switch** turns the tracker off: the beacon route answers 404 and no loader renders, so `track.js` is never injected. The consent banner and its routes stay on unless `consent.enabled` is false.

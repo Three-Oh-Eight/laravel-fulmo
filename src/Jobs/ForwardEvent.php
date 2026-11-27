@@ -35,8 +35,9 @@ use ThreeOhEight\Fulmo\Transport\TransportResult;
  * gets one attempt.
  *
  * Log context carries the status and the delivery id only, never the event.
- * The job is encrypted with the app key, so a tier 0 event carrying ip and ua
- * never sits in plaintext in the queue store or failed_jobs.
+ * The job is encrypted with the app key, so an event, including a tier 0 event
+ * carrying ip and ua when consent.cookieless_visitor_hash is on, never sits in
+ * plaintext in the queue store or failed_jobs.
  */
 final class ForwardEvent implements ShouldBeEncrypted, ShouldQueue
 {

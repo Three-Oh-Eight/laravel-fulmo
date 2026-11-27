@@ -24,8 +24,8 @@ use Throwable;
  *
  * dispatch.mode decides when: `queue` (the default) queues the job,
  * `after_response` runs it once the response is out, `sync` runs it here,
- * inside the request, without the queue: the event, `ip` and `ua` included,
- * is never serialized. That is the mode for an in-process transport.
+ * inside the request, without the queue: the event (with `ip` and `ua` when
+ * consent.cookieless_visitor_hash is on) is never serialized. That is the mode for an in-process transport.
  *
  * The answer is silent: 204 for every beacon, kept, dropped, oversized or
  * failing to forward. 404 while the tracker is off (EnsureEnabled), 413

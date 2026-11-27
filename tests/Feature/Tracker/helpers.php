@@ -18,6 +18,9 @@ const TRACKER_VISITOR_IP = '198.51.100.9';
 
 const TRACKER_PROXY_IP = '172.70.1.1';
 
+/** The opt-in that makes a tier 0 event carry the visitor's ip and ua. */
+const TRACKER_HASH_ON = ['fulmo-forwarder.consent.cookieless_visitor_hash' => true];
+
 /**
  * Enable the forwarder, apply config overrides, then register the routes.
  *

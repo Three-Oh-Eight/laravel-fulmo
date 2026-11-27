@@ -141,6 +141,14 @@ return [
     | (see TrustProxies), that carry the visitor's country (ISO 3166-1
     | alpha-2) and region (two-letter subdivision); region may be null.
     |
+    | cookieless_visitor_hash is off by default, and then a tier 0 event
+    | carries nothing that identifies the visitor. Turning it on sends the
+    | visitor's IP address and user agent with every tier 0 event (no
+    | consent) to Fulmo, which derives a daily rotating visitor hash from
+    | them and discards them. That is personal data sent without consent:
+    | only enable it with a legal basis for it and a privacy statement that
+    | says so.
+    |
     */
 
     'consent' => [
@@ -169,6 +177,8 @@ return [
 
             'region' => 'CF-Region-Code',
         ],
+
+        'cookieless_visitor_hash' => (bool) env('FULMO_COOKIELESS_VISITOR_HASH', false),
     ],
 
     /*

@@ -227,7 +227,7 @@ it('drops identifying data at tier zero, without a cookie or after a rejection',
 
     expect($event['tier'])->toBe(0)
         ->and($event['type'])->toBe('load')
-        ->and(array_keys($event))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags', 'ip', 'ua'])
+        ->and(array_keys($event))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags'])
         ->and($event['consent_flags'])->toBe(['v' => 3, 'a' => 0, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0]);
 })->with([
     'no cookie' => [''],
@@ -236,8 +236,17 @@ it('drops identifying data at tier zero, without a cookie or after a rejection',
     'unreadable' => ['garbage'],
 ]);
 
-it('sends the address and the user agent at tier zero', function () {
-    trackerBoot();
+it('adds the address and the user agent to the tier zero keys when the hash is on', function () {
+    trackerBoot(TRACKER_HASH_ON);
+    Queue::fake();
+
+    trackerPost(trackerBeacon())->assertNoContent();
+
+    expect(array_keys(trackerQueuedEvent()))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags', 'ip', 'ua']);
+});
+
+it('sends the address and the user agent at tier zero when the hash is on', function () {
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(), '', ['HTTP_USER_AGENT' => 'Mozilla/5.0 (Known) Agent/1.0'])->assertNoContent();
@@ -250,7 +259,7 @@ it('sends the address and the user agent at tier zero', function () {
 });
 
 it('sends the visitor address behind a trusted proxy, not the proxy', function () {
-    trackerBoot();
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(), '', trackerViaProxy())->assertNoContent();
@@ -259,7 +268,7 @@ it('sends the visitor address behind a trusted proxy, not the proxy', function (
 });
 
 it('sends the connecting address when the forwarded header comes from an untrusted peer', function () {
-    trackerBoot();
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(), '', ['HTTP_X_FORWARDED_FOR' => '203.0.113.200'])->assertNoContent();
@@ -268,7 +277,7 @@ it('sends the connecting address when the forwarded header comes from an untrust
 });
 
 it('sends an IPv6 address unchanged', function () {
-    trackerBoot();
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(), '', ['REMOTE_ADDR' => '2001:db8::1'])->assertNoContent();
@@ -277,7 +286,7 @@ it('sends an IPv6 address unchanged', function () {
 });
 
 it('drops an address that fails FILTER_VALIDATE_IP but keeps the event', function (string $address) {
-    trackerBoot();
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(), '', ['REMOTE_ADDR' => $address])->assertNoContent();
@@ -294,7 +303,7 @@ it('drops an address that fails FILTER_VALIDATE_IP but keeps the event', functio
 ]);
 
 it('leaves out a missing user agent', function () {
-    trackerBoot();
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(), '', ['HTTP_USER_AGENT' => ''])->assertNoContent();
@@ -303,7 +312,7 @@ it('leaves out a missing user agent', function () {
 });
 
 it('cuts a tier zero user agent at 512 characters', function () {
-    trackerBoot();
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(), '', ['HTTP_USER_AGENT' => str_repeat('a', 600)])->assertNoContent();
@@ -312,8 +321,8 @@ it('cuts a tier zero user agent at 512 characters', function () {
         ->and(EventBuilder::MAX_USER_AGENT_LENGTH)->toBe(512);
 });
 
-it('sends neither the address nor the user agent at tier one or two', function (string $cookie, array $config, int $tier) {
-    trackerBoot($config);
+it('sends neither the address nor the user agent at tier one or two, even with the hash on', function (string $cookie, array $config, int $tier) {
+    trackerBoot([...TRACKER_HASH_ON, ...$config]);
     Queue::fake();
 
     trackerPost(trackerBeacon(), $cookie)->assertNoContent();
@@ -329,7 +338,7 @@ it('sends neither the address nor the user agent at tier one or two', function (
 ]);
 
 it('sends the address at tier zero when consent.max_tier caps a consenting visitor', function () {
-    trackerBoot(['fulmo-forwarder.consent.max_tier' => 0]);
+    trackerBoot([...TRACKER_HASH_ON, 'fulmo-forwarder.consent.max_tier' => 0]);
     Queue::fake();
 
     trackerPost(trackerBeacon(), 'v=3&a=1')->assertNoContent();
@@ -337,8 +346,32 @@ it('sends the address at tier zero when consent.max_tier caps a consenting visit
     expect(trackerQueuedEvent())->toMatchArray(['tier' => 0, 'type' => 'load', 'ip' => TRACKER_VISITOR_IP]);
 });
 
+it('sends no ip, ua or vh at any tier by default, whatever the beacon body supplies', function (string $cookie, array $config, int $tier) {
+    trackerBoot($config);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['ua' => 'Body/9.9', 'user_agent' => 'Body/9.9']), $cookie, ['HTTP_USER_AGENT' => 'Mozilla/5.0 (Known) Agent/1.0'])->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect(config('fulmo-forwarder.consent.cookieless_visitor_hash'))->toBeFalse()
+        ->and($event['tier'])->toBe($tier)
+        ->and($event)->not->toHaveKey('ip')
+        ->and($event)->not->toHaveKey('ua')
+        ->and($event)->not->toHaveKey('vh')
+        ->and(json_encode($event))->not->toContain(TRACKER_VISITOR_IP)
+        ->not->toContain('203.0.113.77')
+        ->not->toContain('Known')
+        ->not->toContain('Body/9.9')
+        ->not->toContain('smuggled-visitor-hash');
+})->with([
+    'tier zero' => ['', [], 0],
+    'tier one' => ['v=3&a=1', [], 1],
+    'tier two' => ['v=3&a=1&utm=1', ['fulmo-forwarder.consent.categories' => ['a', 'utm']], 2],
+]);
+
 it('ignores an ip, ua or vh the beacon body supplies', function (string $cookie, bool $tierZero) {
-    trackerBoot();
+    trackerBoot(TRACKER_HASH_ON);
     Queue::fake();
 
     trackerPost(trackerBeacon(['ua' => 'Body/9.9', 'user_agent' => 'Body/9.9']), $cookie)->assertNoContent();

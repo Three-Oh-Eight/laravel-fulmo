@@ -62,7 +62,7 @@ it('gives every beacon its own delivery id', function () {
 it('delivers in after_response mode once the response terminates', function () {
     $transport = new TrackerFakeTransport;
     app()->instance(EventTransport::class, $transport);
-    trackerBoot(['fulmo-forwarder.dispatch.mode' => 'after_response']);
+    trackerBoot([...TRACKER_HASH_ON, 'fulmo-forwarder.dispatch.mode' => 'after_response']);
 
     trackerPost(trackerBeacon())->assertNoContent();
 
@@ -73,7 +73,7 @@ it('delivers in after_response mode once the response terminates', function () {
 it('calls the transport inline in sync mode and pushes nothing', function () {
     $transport = new TrackerFakeTransport;
     app()->instance(EventTransport::class, $transport);
-    trackerBoot(['fulmo-forwarder.dispatch.mode' => 'sync']);
+    trackerBoot([...TRACKER_HASH_ON, 'fulmo-forwarder.dispatch.mode' => 'sync']);
     Queue::fake();
     Bus::fake();
 
@@ -87,10 +87,22 @@ it('calls the transport inline in sync mode and pushes nothing', function () {
         ->and($transport->calls[0]['id'])->toMatch('/^[0-9a-f-]{36}$/');
 });
 
+it('keeps ip and ua out of the sync transport call at tier zero by default', function (string $mode) {
+    $transport = new TrackerFakeTransport;
+    app()->instance(EventTransport::class, $transport);
+    trackerBoot(['fulmo-forwarder.dispatch.mode' => $mode]);
+
+    trackerPost(trackerBeacon(), '', ['HTTP_USER_AGENT' => 'SecretBrowser/1.0'])->assertNoContent();
+
+    expect($transport->calls)->toHaveCount(1)
+        ->and($transport->calls[0]['event']['tier'])->toBe(0)
+        ->and($transport->calls[0]['event'])->not->toHaveKey('ip')->not->toHaveKey('ua')->not->toHaveKey('vh');
+})->with(['after_response', 'sync']);
+
 it('keeps ip and ua out of the sync transport call above tier zero', function () {
     $transport = new TrackerFakeTransport;
     app()->instance(EventTransport::class, $transport);
-    trackerBoot(['fulmo-forwarder.dispatch.mode' => 'sync']);
+    trackerBoot([...TRACKER_HASH_ON, 'fulmo-forwarder.dispatch.mode' => 'sync']);
 
     trackerPost(trackerBeacon(), 'v=3&a=1')->assertNoContent();
 
@@ -109,7 +121,7 @@ it('logs only the exception class and code when the sync transport throws', func
     app()->instance(EventTransport::class, new TrackerFakeTransport(fn () => throw new RuntimeException(
         'insert failed: {"ip":"203.0.113.9","ua":"SecretBrowser/1.0","path":"/private-page"}', 42,
     )));
-    trackerBoot(['fulmo-forwarder.dispatch.mode' => 'sync']);
+    trackerBoot([...TRACKER_HASH_ON, 'fulmo-forwarder.dispatch.mode' => 'sync']);
     $log = trackerRecordLog();
 
     trackerPost(trackerBeacon(['path' => '/private-page']), '', ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_USER_AGENT' => 'SecretBrowser/1.0'])->assertNoContent();
@@ -178,7 +190,7 @@ it('swaps the event transport with a plain container binding', function () {
 it('logs nothing from the request path in any mode', function (string $mode) {
     $transport = new TrackerFakeTransport;
     app()->instance(EventTransport::class, $transport);
-    trackerBoot(['fulmo-forwarder.dispatch.mode' => $mode]);
+    trackerBoot([...TRACKER_HASH_ON, 'fulmo-forwarder.dispatch.mode' => $mode]);
     $log = trackerRecordLog();
     Queue::fake();
 
@@ -190,7 +202,7 @@ it('logs nothing from the request path in any mode', function (string $mode) {
 it('never logs the address, user agent or event when Fulmo refuses a tier zero event', function (int $status) {
     $transport = new TrackerFakeTransport(fn () => TransportResult::response($status));
     app()->instance(EventTransport::class, $transport);
-    trackerBoot(['fulmo-forwarder.dispatch.mode' => 'sync']);
+    trackerBoot([...TRACKER_HASH_ON, 'fulmo-forwarder.dispatch.mode' => 'sync']);
     Cache::flush();
     $log = trackerRecordLog();
 
