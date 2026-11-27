@@ -25,7 +25,7 @@ return [
     'gpc_locked' => 'Uit, omdat je browser een Global Privacy Control-signaal stuurt.',
     'categories' => [
         'core' => ['label' => 'Noodzakelijk', 'desc' => 'Nodig om de site te laten werken en je keuzes te onthouden. Altijd aan.'],
-        'a' => ['label' => 'Statistieken', 'desc' => "Bezoekstatistieken: welke pagina's gelezen worden, met het soort browser en apparaat en het land. Zonder je IP-adres."],
+        'a' => ['label' => 'Statistieken', 'desc' => "Bezoekstatistieken: welke pagina's gelezen worden, met het soort browser en apparaat en het land. Zonder je IP-adres. Meet ook hoe snel pagina's laden en reageren op je apparaat, zonder dit aan jou te koppelen."],
         'sd' => ['label' => 'Scrolldiepte', 'desc' => "Hoe ver pagina's gelezen worden, als onderdeel van de statistieken."],
         'om' => ['label' => 'Uitgaande klikken', 'desc' => 'Op welke links naar andere websites geklikt wordt, als onderdeel van de statistieken.'],
         'dl' => ['label' => 'Downloads', 'desc' => 'Welke bestanden gedownload worden, als onderdeel van de statistieken.'],

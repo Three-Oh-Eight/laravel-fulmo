@@ -19,6 +19,11 @@
     none, off for optin and optin_strict). A rejection stops the tracker: it
     re-reads the consent cookie (fulmoTrackerConsent.set) and its storage keys
     go. Both script tags carry the nonce from fulmo-forwarder.csp_nonce.
+
+    With performance.enabled on, the injected tag also carries data-perf
+    (GET {prefix}/perf.js); without it, no attribute and no performance code.
+    track.js loads the module only when FulmoConsent.grantedAtLoad() is true,
+    so a grant made on this page starts measuring on the next page view.
 --}}
 @php($fulmo = app(\ThreeOhEight\Fulmo\Fulmo::class))
 @if ($fulmo->consentEnabled() || $fulmo->trackerEnabled())
@@ -32,6 +37,9 @@
                 var scriptUrl = @js($fulmo->scriptUrl());
                 var site = @js($fulmo->site());
                 var base = @js($fulmo->trackerBase());
+                @if ($fulmo->performanceScriptUrl() !== null)
+                var perf = @js($fulmo->performanceScriptUrl());
+                @endif
                 var nonce = document.currentScript ? document.currentScript.nonce : '';
                 var loaded = false;
                 var granted = false;
@@ -42,6 +50,9 @@
                     if (nonce) s.nonce = nonce;
                     s.setAttribute('data-site', site);
                     s.setAttribute('data-base', base);
+                    @if ($fulmo->performanceScriptUrl() !== null)
+                    s.setAttribute('data-perf', perf);
+                    @endif
                     s.src = scriptUrl;
                     document.head.appendChild(s);
                     loaded = true;

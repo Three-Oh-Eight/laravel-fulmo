@@ -16,6 +16,7 @@ use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentConfigController;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentLogController;
+use ThreeOhEight\Fulmo\Http\Controllers\PerformanceScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerController;
 use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
 use ThreeOhEight\Fulmo\Http\Middleware\RejectOversizedBody;
@@ -73,6 +74,22 @@ class Fulmo
         return $this->enabled() && $this->site() !== '' && $this->scriptUrl() !== '';
     }
 
+    /** Whether performance monitoring is switched on (fulmo-forwarder.performance.enabled, FULMO_PERFORMANCE_ENABLED). */
+    public function performanceEnabled(): bool
+    {
+        return (bool) config('fulmo-forwarder.performance.enabled', false);
+    }
+
+    /**
+     * track.js's data-perf: the same-origin path of GET {prefix}/perf.js
+     * while the tracker and performance monitoring are on, else null (no
+     * attribute, so track.js never loads the module).
+     */
+    public function performanceScriptUrl(): ?string
+    {
+        return $this->enabled() && $this->performanceEnabled() ? $this->trackerBase().'/perf.js' : null;
+    }
+
     /** track.js's data-base: the same-origin path its config and beacons use. */
     public function trackerBase(): string
     {
@@ -95,6 +112,8 @@ class Fulmo
      * stripped from them. EnsureEnabled and RejectOversizedBody run first:
      * the consent routes answer while consentEnabled(), the beacon while
      * enabled() (the tracker), and GET {prefix}/config while either is on.
+     * GET {prefix}/perf.js serves the performance module while enabled() and
+     * performanceEnabled() are both on.
      */
     public function routes(): void
     {
@@ -129,6 +148,11 @@ class Fulmo
                         'throttle:'.self::CONSENT_CONFIG_LIMITER,
                     ])
                     ->name('config');
+
+                Route::get('perf.js', PerformanceScriptController::class)
+                    ->middleware(EnsureEnabled::class.':'.EnsureEnabled::TRACKER)
+                    ->withoutMiddleware($without)
+                    ->name('perf');
 
                 Route::post('e', TrackerController::class)
                     ->middleware([

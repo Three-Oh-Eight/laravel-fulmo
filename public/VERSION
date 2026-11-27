@@ -1,10 +1,17 @@
 fulmo-consent.min.js: the Fulmo consent-only bundle, vendored unmodified.
 
 version: 2.0.0 (Fulmo public/js/dist/manifest.json)
-source:  Fulmo public/js/dist/fulmo-consent.min.js, built on commit 7c54844 plus the forget link fix
-sha256:  353215f64ebd7da536001e6c97de63a15a12d3ebe8d2ff94b6a2988417060884
-bytes:   29736
+source:  Fulmo public/js/dist/fulmo-consent.min.js, built after commit 21f3a10 with FulmoConsent.grantedAtLoad()
+sha256:  4f549396bca251380255b086137d5bc6f82ef739e10cf93edbf04a00ababffbe
+bytes:   30157
 vendored: 2026-11-27
 
-Replace the file and update this note together; tests/Feature/Tracker/VendoredBundleTest.php
-checks that the file's sha256 matches the one recorded here.
+fulmo-perf.min.js: the Fulmo performance module (Fulmo public/js/dist/perf.min.js), vendored unmodified.
+Served by GET {prefix}/perf.js while performance.enabled is on; track.js loads it from data-perf.
+It is not part of the fulmo-assets publish tag.
+
+perf-sha256: 8b262ed525c5fea00d235e0998c82d87489b24c40bd1b185c14d33d889432f2d
+perf-bytes:  20447
+
+Replace a file and update this note together; tests/Feature/Tracker/VendoredBundleTest.php
+checks that each file's sha256 and size match the ones recorded here.

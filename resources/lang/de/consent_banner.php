@@ -25,7 +25,7 @@ return [
     'gpc_locked' => 'Aus, weil Ihr Browser ein Global-Privacy-Control-Signal sendet.',
     'categories' => [
         'core' => ['label' => 'Notwendig', 'desc' => 'Nötig, damit die Website funktioniert und Ihre Auswahl gespeichert bleibt. Immer aktiv.'],
-        'a' => ['label' => 'Statistiken', 'desc' => 'Besuchsstatistiken: welche Seiten gelesen werden, mit Art des Browsers und Geräts und dem Land. Ohne Ihre IP-Adresse.'],
+        'a' => ['label' => 'Statistiken', 'desc' => 'Besuchsstatistiken: welche Seiten gelesen werden, mit Art des Browsers und Geräts und dem Land. Ohne Ihre IP-Adresse. Misst außerdem, wie schnell Seiten auf Ihrem Gerät laden und reagieren, ohne dies mit Ihnen zu verknüpfen.'],
         'sd' => ['label' => 'Scrolltiefe', 'desc' => 'Wie weit Seiten gelesen werden, als Teil der Statistiken.'],
         'om' => ['label' => 'Ausgehende Klicks', 'desc' => 'Welche Links zu anderen Websites angeklickt werden, als Teil der Statistiken.'],
         'dl' => ['label' => 'Downloads', 'desc' => 'Welche Dateien heruntergeladen werden, als Teil der Statistiken.'],

@@ -183,6 +183,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Performance
+    |--------------------------------------------------------------------------
+    |
+    | enabled forwards `perf` beacons (page speed: Core Web Vitals and their
+    | parts) and tells track.js it may measure them (`collect.perf`). They are
+    | only taken with Analytics consent (tier 1 or up), carry no session id,
+    | tracker id, address or user agent, and every field is checked against a
+    | whitelist. Off by default.
+    |
+    */
+
+    'performance' => [
+        'enabled' => (bool) env('FULMO_PERFORMANCE_ENABLED', false),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Banner
     |--------------------------------------------------------------------------
     |

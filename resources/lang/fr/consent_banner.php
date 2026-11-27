@@ -25,7 +25,7 @@ return [
     'gpc_locked' => 'Désactivé, car votre navigateur envoie un signal Global Privacy Control.',
     'categories' => [
         'core' => ['label' => 'Essentiels', 'desc' => 'Nécessaires au fonctionnement du site et pour retenir vos choix. Toujours actifs.'],
-        'a' => ['label' => 'Statistiques', 'desc' => "Statistiques de visite : les pages lues, avec le type de navigateur et d'appareil et le pays. Sans votre adresse IP."],
+        'a' => ['label' => 'Statistiques', 'desc' => "Statistiques de visite : les pages lues, avec le type de navigateur et d'appareil et le pays. Sans votre adresse IP. Mesure aussi la vitesse de chargement et de réponse des pages sur votre appareil, sans la relier à vous."],
         'sd' => ['label' => 'Profondeur de lecture', 'desc' => "Jusqu'où les pages sont lues, dans le cadre des statistiques."],
         'om' => ['label' => 'Clics sortants', 'desc' => "Les liens vers d'autres sites qui sont cliqués, dans le cadre des statistiques."],
         'dl' => ['label' => 'Téléchargements', 'desc' => 'Les fichiers téléchargés, dans le cadre des statistiques.'],

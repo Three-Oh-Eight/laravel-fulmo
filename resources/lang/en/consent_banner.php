@@ -33,7 +33,7 @@ return [
     'gpc_locked' => 'Off because your browser sends a Global Privacy Control signal.',
     'categories' => [
         'core' => ['label' => 'Essential', 'desc' => 'Needed for the site to work and to remember your choices. Always on.'],
-        'a' => ['label' => 'Statistics', 'desc' => 'Visit statistics: which pages are read, with the kind of browser and device and the country. Without your IP address.'],
+        'a' => ['label' => 'Statistics', 'desc' => 'Visit statistics: which pages are read, with the kind of browser and device and the country. Without your IP address. Also measures how fast pages load and respond on your device, without linking it to you.'],
         'sd' => ['label' => 'Scroll depth', 'desc' => 'How far pages are read, as part of the statistics.'],
         'om' => ['label' => 'Outbound clicks', 'desc' => 'Which links to other websites are clicked, as part of the statistics.'],
         'dl' => ['label' => 'Downloads', 'desc' => 'Which files are downloaded, as part of the statistics.'],

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-27
+
+### Added
+
+- Performance monitoring: the beacon route accepts `type: "perf"` events with Core Web Vitals (`ttfb`, `fcp`, `lcp`, `inp`, `cls`), their timing parts and, optionally, attribution fields (LCP element and resource, INP target and event type, CLS source, the slowest scripts of a long animation frame). Every field is validated by `ThreeOhEight\Fulmo\Events\PerformanceFields`: an invalid or out of range field is dropped, never clamped, and an event without any metric is dropped as a whole.
+- `performance.enabled` (`FULMO_PERFORMANCE_ENABLED`, default `false`): the switch. While it is off, or at consent tier 0, a `perf` beacon is answered with 204 and nothing is forwarded; it is not turned into a `load` event.
+- The consent config `collect` block gains `perf`, true only when the switch is on and the visitor granted the Analytics category.
+- A performance event never carries `sid`, `tid`, `ip`, `ua` or a visitor hash, also with `consent.cookieless_visitor_hash` on.
+- `GET {prefix}/perf.js` (route `fulmo.perf`) serves the vendored performance module `public/fulmo-perf.min.js` while `enabled` and `performance.enabled` are both on, 404 otherwise. `Fulmo::performanceEnabled()` and `Fulmo::performanceScriptUrl()` expose the switch and the URL.
+- `<x-fulmo::tracker />` sets `data-perf` on the injected track.js tag while `performance.enabled` is on; with it off the output is unchanged. track.js loads the module only when the Analytics grant was stored before the page started loading.
+- README section "Performance monitoring" with the wire contract of every field.
+
+### Changed
+
+- `collect` in the `GET {prefix}/config` and `GET {consent_prefix}/config` answers has a new key, `perf`. A client that compares the block exactly needs to expect it.
+- The vendored consent bundle (`public/fulmo-consent.min.js`) is the current Fulmo build; it adds `window.FulmoConsent.grantedAtLoad()`, which track.js reads before it loads the performance module. Republish the assets (`php artisan vendor:publish --tag=fulmo-assets --force`).
+- Turn the switch on only after your privacy statement describes the measurement.
+
 ## [0.1.3] - 2026-11-27
 
 ### Changed
@@ -49,7 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.0...v0.1.1

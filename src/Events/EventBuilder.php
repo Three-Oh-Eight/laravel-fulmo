@@ -24,7 +24,8 @@ use ThreeOhEight\Fulmo\Consent\ConsentGeo;
  * referrer, client and session data, the region, the tracker id and the `q`
  * search term need tier 1; query strings with UTM keys and the `utm` object
  * need tier 2. An outbound click needs `om`, a download click `dl`, a scroll
- * depth event `sd`.
+ * depth event `sd`. A `perf` beacon needs tier 1 and
+ * fulmo-forwarder.performance.enabled, else it is dropped (see performance()).
  *
  * Fulmo derives its own tier from `consent_flags` (`{v, a, sd, om, dl, utm,
  * mk}` as 0/1), so those flags are clamped to the tier applied here. `gpc` is
@@ -48,7 +49,7 @@ use ThreeOhEight\Fulmo\Consent\ConsentGeo;
  */
 final class EventBuilder
 {
-    public const array TYPES = ['load', 'page_view', 'event', 'exit', '404'];
+    public const array TYPES = ['load', 'page_view', 'event', 'exit', '404', 'perf'];
 
     /** Types that need a session id once the visitor is at tier 1 or up. */
     private const array SESSION_BOUND_TYPES = ['page_view', 'event', 'exit'];
@@ -110,6 +111,11 @@ final class EventBuilder
         $geo = ConsentGeo::fromRequest($request);
         $tier = ConsentFlags::tier($geo, $gpc, $cookie);
         $flags = ConsentFlags::flags($geo, $gpc, $cookie, $tier);
+
+        // Checked before the tier 0 collapse: a perf beacon never becomes a `load`.
+        if ($type === 'perf') {
+            return $this->performance($payload, $tier, $flags, $geo, $gpc, $ts, $receivedAt);
+        }
 
         if ($tier === 0 && $type !== '404') {
             $type = 'load';
@@ -196,6 +202,50 @@ final class EventBuilder
         }
 
         return $event;
+    }
+
+    /**
+     * A `perf` beacon: only with fulmo-forwarder.performance.enabled on and at
+     * tier 1 or up, else null (dropped, never turned into a `load`). The
+     * envelope carries no session or tracker id, no address and no user
+     * agent at any tier and whatever cookieless_visitor_hash says; the
+     * performance fields are PerformanceFields' whitelist, and an event
+     * without any metric is dropped.
+     *
+     * @param  array<array-key, mixed>  $payload
+     * @param  array{v: int, a: int, sd: int, om: int, dl: int, utm: int, mk: int}  $flags
+     * @return array<string, mixed>|null
+     */
+    private function performance(array $payload, int $tier, array $flags, ConsentGeo $geo, bool $gpc, int $ts, Carbon $receivedAt): ?array
+    {
+        if (! (bool) config('fulmo-forwarder.performance.enabled', false) || $tier < 1) {
+            return null;
+        }
+
+        $fields = PerformanceFields::validate($payload);
+
+        if ($fields === null) {
+            return null;
+        }
+
+        $event = [
+            'endpoint' => '/e',
+            's' => trim((string) config('fulmo-forwarder.site', '')),
+            'tier' => $tier,
+            'type' => 'perf',
+            'ts' => $ts,
+            'path' => $this->string($payload['path'] ?? null, 1024) ?? '/',
+            'received_at' => $receivedAt->format('Y-m-d\TH:i:s.v\Z'),
+            'country' => $geo->country,
+            'region' => $geo->region,
+            'consent_flags' => $flags,
+        ];
+
+        if ($gpc) {
+            $event['gpc'] = true;
+        }
+
+        return $event + $fields;
     }
 
     /**

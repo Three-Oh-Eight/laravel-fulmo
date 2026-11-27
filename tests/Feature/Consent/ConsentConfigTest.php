@@ -51,7 +51,7 @@ it('is named and answers the edge shape field for field', function () {
         ->and($json['ttlSec'])->toBe(600)
         ->and($json['sessionTtlSec'])->toBe(1800)
         ->and($json['fields'])->toBe(['url' => 'path', 'ref' => 'path', 'pathMax' => 1024])
-        ->and($json['collect'])->toBe(['pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false]);
+        ->and($json['collect'])->toBe(['pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false, 'perf' => false]);
 });
 
 it('resolves each strategy from the trusted geo headers', function (array $headers, string $strategy, string $region, ?string $country, ?string $state, bool $showBanner, string $bannerType, bool $tier0, bool $explicit, bool $gpcSupport) {
@@ -172,7 +172,7 @@ it('derives the collect gates from the resolved consent, scroll depth and utm of
     }
 
     consentConfigGet(['CF-IPCountry' => $country])->assertJsonPath('collect', [
-        'pageView' => true, 'events' => $events, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false,
+        'pageView' => true, 'events' => $events, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false, 'perf' => false,
     ]);
 })->with([
     'eu, no choice' => ['NL', '', false],
@@ -193,7 +193,7 @@ it('opens scroll depth and utm when the site offers them and the visitor chose t
     test()->withUnencryptedCookie('fulmo_consent', 'v=3&a=1&sd=1&utm=1');
 
     consentConfigGet(['CF-IPCountry' => 'NL'])->assertJsonPath('collect', [
-        'pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => true, 'utm' => true, 'hashAsPage' => false,
+        'pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => true, 'utm' => true, 'hashAsPage' => false, 'perf' => false,
     ]);
 });
 

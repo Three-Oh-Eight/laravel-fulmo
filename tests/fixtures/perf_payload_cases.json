@@ -1,0 +1,237 @@
+[
+    {
+        "name": "full valid phase 1 payload",
+        "input": {"type": "perf", "v": 1, "ts": 1767225600000, "path": "/blog/post", "tpl": "blog/show", "browser": "Chrome", "os": "macOS", "device": "desktop", "nav": "navigate", "pvt": "first", "proto": "h2", "st": 200, "tsz": 15320, "ect": "4g", "mem": 8, "vw": "lg", "ttfb": 420, "fcp": 900, "lcp": 1800, "inp": 120, "cls": 0.0512, "ttfb_wait": 5, "ttfb_cache": 10, "ttfb_dns": 20, "ttfb_conn": 40, "ttfb_req": 300, "lcp_ttfb": 420, "lcp_delay": 200, "lcp_load": 600, "lcp_render": 580, "inp_input": 20, "inp_proc": 60, "inp_pres": 40},
+        "expected": {"v": 1, "tpl": "blog/show", "browser": "Chrome", "os": "macOS", "device": "desktop", "nav": "navigate", "pvt": "first", "proto": "h2", "st": 200, "tsz": 15320, "ect": "4g", "mem": 8.0, "vw": "lg", "ttfb": 420, "fcp": 900, "lcp": 1800, "inp": 120, "cls": 0.0512, "ttfb_wait": 5, "ttfb_cache": 10, "ttfb_dns": 20, "ttfb_conn": 40, "ttfb_req": 300, "lcp_ttfb": 420, "lcp_delay": 200, "lcp_load": 600, "lcp_render": 580, "inp_input": 20, "inp_proc": 60, "inp_pres": 40}
+    },
+    {
+        "name": "full valid phase 2 payload",
+        "input": {"type": "perf", "v": 1, "path": "/", "tpl": "home", "browser": "Firefox", "os": "Windows", "device": "mobile", "nav": "bfcache", "pvt": "return", "proto": "http/1.1", "st": 404, "tsz": 0, "ect": "slow-2g", "mem": 0.25, "vw": "xs", "lcp": 3100, "inp": 260, "cls": 0, "lcp_ttfb": 300, "lcp_delay": 900, "lcp_load": 1200, "lcp_render": 700, "inp_input": 30, "inp_proc": 150, "inp_pres": 80, "lcp_el": "main > section.hero > img.hero-image", "lcp_type": "image", "lcp_ft": "webp", "lcp_lazy": false, "lcp_prio": "high", "lcp_host": "cdn.example.com", "inp_el": "button#menu-toggle.nav-button", "inp_evt": "pointerup", "cls_el": "div.ad-slot", "loaf": [{"host": "cdn.example.com", "path": "/js/widget.js", "fn": "Widget.render", "inv": "event-listener", "dur": 180, "fp": false}, {"host": "example.com", "path": "/build/app.js", "fn": "<anonymous>", "inv": "user-callback", "dur": 95, "fp": true}, {"dur": 60, "inv": "resolve-promise"}]},
+        "expected": {"v": 1, "tpl": "home", "browser": "Firefox", "os": "Windows", "device": "mobile", "nav": "bfcache", "pvt": "return", "proto": "http/1.1", "st": 404, "tsz": 0, "ect": "slow-2g", "mem": 0.25, "vw": "xs", "lcp": 3100, "inp": 260, "cls": 0.0, "lcp_ttfb": 300, "lcp_delay": 900, "lcp_load": 1200, "lcp_render": 700, "inp_input": 30, "inp_proc": 150, "inp_pres": 80, "lcp_el": "main > section.hero > img.hero-image", "lcp_type": "image", "lcp_ft": "webp", "lcp_lazy": false, "lcp_prio": "high", "lcp_host": "cdn.example.com", "inp_el": "button#menu-toggle.nav-button", "inp_evt": "pointerup", "cls_el": "div.ad-slot", "loaf": [{"host": "cdn.example.com", "fn": "Widget.render", "inv": "event-listener", "dur": 180, "fp": false}, {"host": "example.com", "path": "/build/app.js", "fn": "<anonymous>", "inv": "user-callback", "dur": 95, "fp": true}, {"inv": "resolve-promise", "dur": 60}]}
+    },
+    {
+        "name": "inclusive boundaries are kept, a whole float is an integer",
+        "input": {"ttfb": 0, "fcp": 900.0, "lcp": 60000, "cls": 10, "st": 100, "tsz": 2147483647},
+        "expected": {"st": 100, "tsz": 2147483647, "ttfb": 0, "fcp": 900, "lcp": 60000, "cls": 10.0}
+    },
+    {
+        "name": "metric above 60000 ms is dropped, not clamped",
+        "input": {"lcp": 1800, "fcp": 60001, "inp": 99999},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "negative metric is dropped",
+        "input": {"lcp": 1800, "ttfb": -1},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "metric with a fraction or as a string is dropped",
+        "input": {"lcp": 1800.5, "fcp": "900", "ttfb": 420},
+        "expected": {"ttfb": 420}
+    },
+    {
+        "name": "cls above 10 or below 0 is dropped",
+        "input": {"lcp": 1800, "cls": 10.0001},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "negative cls is dropped",
+        "input": {"lcp": 1800, "cls": -0.01},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "cls is rounded to four decimals",
+        "input": {"cls": 0.123456},
+        "expected": {"cls": 0.1235}
+    },
+    {
+        "name": "status below 100 is dropped",
+        "input": {"lcp": 1800, "st": 99},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "status above 599 is dropped",
+        "input": {"lcp": 1800, "st": 600},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "transfer size out of range is dropped",
+        "input": {"lcp": 1800, "tsz": 2147483648},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "negative transfer size is dropped",
+        "input": {"lcp": 1800, "tsz": -1},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "device memory outside the fixed steps is dropped",
+        "input": {"lcp": 1800, "mem": 3},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "protocol longer than 16 characters is dropped",
+        "input": {"lcp": 1800, "proto": "http/1.1-extended"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "unknown enum values are omitted",
+        "input": {"v": 2, "lcp": 1800, "nav": "back-forward", "pvt": "new", "ect": "5g", "vw": "xxl", "lcp_type": "svg", "lcp_prio": "urgent", "lcp_ft": "exe", "inp_evt": "scroll", "loaf": [{"dur": 70, "inv": "timer"}]},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "a part larger than its metric or without its metric is dropped",
+        "input": {"ttfb": 300, "ttfb_wait": 10, "ttfb_req": 301, "lcp": 1800, "lcp_load": 1801, "lcp_render": 1800, "inp_proc": 50},
+        "expected": {"ttfb": 300, "lcp": 1800, "ttfb_wait": 10, "lcp_render": 1800}
+    },
+    {
+        "name": "no metric at all drops the event",
+        "input": {"type": "perf", "v": 1, "tpl": "home", "nav": "navigate", "ttfb_wait": 5, "lcp_el": "img.hero"},
+        "expected": null
+    },
+    {
+        "name": "only invalid metrics drops the event",
+        "input": {"lcp": -5, "inp": 60001, "cls": "0.1"},
+        "expected": null
+    },
+    {
+        "name": "identifier keys are stripped",
+        "input": {"lcp": 1800, "sid": "s_abc123", "tid": "ab12cd34", "ip": "203.0.113.77", "ua": "Mozilla/5.0", "user_agent": "Mozilla/5.0", "vh": "visitor-hash", "url": "https://example.com/?q=term", "ref": "https://www.example.org", "qs": {"q": "term"}, "browser_version": "133"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "template with upper case is dropped",
+        "input": {"lcp": 1800, "tpl": "Blog/Show"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "template starting with a slash is dropped",
+        "input": {"lcp": 1800, "tpl": "/blog"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "template longer than 64 characters is dropped",
+        "input": {"lcp": 1800, "tpl": "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcde"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "client field with markup is dropped",
+        "input": {"lcp": 1800, "browser": "<script>", "os": "macOS"},
+        "expected": {"os": "macOS", "lcp": 1800}
+    },
+    {
+        "name": "selector longer than 120 characters is dropped",
+        "input": {"lcp": 1800, "lcp_el": "section#main-content-area.hero-banner-wrap.card-list-item > section#main-content-area.hero-banner-wrap.card-list-item > img"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "selector with digits in an id is dropped",
+        "input": {"lcp": 1800, "inp": 100, "lcp_el": "div#user-12345 > img", "inp_el": "button#menu-toggle"},
+        "expected": {"lcp": 1800, "inp": 100, "inp_el": "button#menu-toggle"}
+    },
+    {
+        "name": "selector with an attribute, text, upper case or too many ancestors is dropped",
+        "input": {"lcp": 1800, "inp": 100, "cls": 0.2, "lcp_el": "img[src=\"/u/jane.jpg\"]", "inp_el": "a:contains(Jane)", "cls_el": "a > b > c > d > e > div#Main"},
+        "expected": {"lcp": 1800, "inp": 100, "cls": 0.2}
+    },
+    {
+        "name": "selector with more than three classes or more than four ancestors is dropped",
+        "input": {"lcp": 1800, "lcp_el": "div.one-a.two-b.three-c.four-d", "cls": 0.1, "cls_el": "main > div > div > div > div > span"},
+        "expected": {"lcp": 1800, "cls": 0.1}
+    },
+    {
+        "name": "loaf with four entries is dropped",
+        "input": {"lcp": 1800, "loaf": [{"dur": 60}, {"dur": 61}, {"dur": 62}, {"dur": 63}]},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "loaf path with a query string, or without fp true, is dropped; the entry stays",
+        "input": {"inp": 300, "loaf": [{"host": "cdn.example.com", "path": "/js/app.js?v=3", "dur": 120, "fp": true}, {"host": "cdn.example.com", "path": "/js/app.js", "dur": 90}]},
+        "expected": {"inp": 300, "loaf": [{"host": "cdn.example.com", "dur": 120, "fp": true}, {"host": "cdn.example.com", "dur": 90}]}
+    },
+    {
+        "name": "loaf entry with a bad function name is dropped",
+        "input": {"inp": 300, "loaf": [{"fn": "alert('x')", "dur": 120}, {"fn": "", "dur": 80}, {"fn": "Widget.render", "dur": 70}]},
+        "expected": {"inp": 300, "loaf": [{"fn": "Widget.render", "dur": 70}]}
+    },
+    {
+        "name": "loaf entry without a duration or with a bad host is dropped; a long path drops only the path",
+        "input": {"inp": 300, "loaf": [{"host": "cdn.example.com"}, {"path": "/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi/abcdefghi", "dur": 60, "fp": true}, {"host": "CDN.example.com:8443", "dur": 60}]},
+        "expected": {"inp": 300, "loaf": [{"dur": 60, "fp": true}]}
+    },
+    {
+        "name": "lcp host with a port, a string boolean and a non-list loaf are dropped",
+        "input": {"lcp": 1800, "lcp_host": "cdn.example.com:8443", "lcp_lazy": "true", "loaf": {"dur": 60}},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "template with a trailing newline is dropped",
+        "input": {"lcp": 1800, "tpl": "blog/show\n"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "selector with a trailing newline is dropped",
+        "input": {"lcp": 1800, "lcp_el": "img.hero\n"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "loaf entry whose function name has a trailing newline is dropped",
+        "input": {"inp": 300, "loaf": [{"fn": "Widget.render\n", "dur": 120}, {"fn": "Widget.render", "dur": 70}]},
+        "expected": {"inp": 300, "loaf": [{"fn": "Widget.render", "dur": 70}]}
+    },
+    {
+        "name": "first party script path that is not the page path is kept",
+        "input": {"path": "/blog/post", "inp": 300, "loaf": [{"host": "example.com", "path": "/assets/js/app.min.js", "dur": 80, "fp": true}, {"host": "example.com", "path": "/build/module.mjs", "dur": 70, "fp": true}]},
+        "expected": {"inp": 300, "loaf": [{"host": "example.com", "path": "/assets/js/app.min.js", "dur": 80, "fp": true}, {"host": "example.com", "path": "/build/module.mjs", "dur": 70, "fp": true}]}
+    },
+    {
+        "name": "third party script path is dropped, host and the entry stay",
+        "input": {"path": "/blog/post", "inp": 300, "loaf": [{"host": "cdn.example.net", "path": "/js/widget.js", "fn": "Widget.render", "dur": 80, "fp": false}]},
+        "expected": {"inp": 300, "loaf": [{"host": "cdn.example.net", "fn": "Widget.render", "dur": 80, "fp": false}]}
+    },
+    {
+        "name": "first party script path with a digits-only segment is accepted (a build hash or version)",
+        "input": {"path": "/blog/post", "inp": 300, "loaf": [{"host": "example.com", "path": "/assets/12345/app.js", "dur": 80, "fp": true}]},
+        "expected": {"inp": 300, "loaf": [{"host": "example.com", "path": "/assets/12345/app.js", "dur": 80, "fp": true}]}
+    },
+    {
+        "name": "first party script path with an at sign is dropped",
+        "input": {"path": "/blog/post", "inp": 300, "loaf": [{"host": "example.com", "path": "/u/jane@example.com/app.js", "dur": 80, "fp": true}]},
+        "expected": {"inp": 300, "loaf": [{"host": "example.com", "dur": 80, "fp": true}]}
+    },
+    {
+        "name": "first party script path with an equals sign is dropped",
+        "input": {"path": "/blog/post", "inp": 300, "loaf": [{"host": "example.com", "path": "/js/token=abc/app.js", "dur": 80, "fp": true}]},
+        "expected": {"inp": 300, "loaf": [{"host": "example.com", "dur": 80, "fp": true}]}
+    },
+    {
+        "name": "first party script path with a segment of 41 or more characters is dropped",
+        "input": {"path": "/blog/post", "inp": 300, "loaf": [{"host": "example.com", "path": "/reset/abcdefghijabcdefghijabcdefghijabcdefghijk/app.js", "dur": 80, "fp": true}]},
+        "expected": {"inp": 300, "loaf": [{"host": "example.com", "dur": 80, "fp": true}]}
+    },
+    {
+        "name": "first party script path not ending in .js is dropped",
+        "input": {"path": "/blog/post", "inp": 300, "loaf": [{"host": "example.com", "path": "/reset-password/abcdef", "dur": 80, "fp": true}]},
+        "expected": {"inp": 300, "loaf": [{"host": "example.com", "dur": 80, "fp": true}]}
+    },
+    {
+        "name": "first party script path equal to the page path is dropped",
+        "input": {"path": "/embed/player.js", "inp": 300, "loaf": [{"host": "example.com", "path": "/embed/player.js", "dur": 80, "fp": true}]},
+        "expected": {"inp": 300, "loaf": [{"host": "example.com", "dur": 80, "fp": true}]}
+    },
+    {
+        "name": "selector with a deny token in a class is dropped",
+        "input": {"lcp": 1800, "lcp_el": "article.comment > span.comment-author-jansen"},
+        "expected": {"lcp": 1800}
+    },
+    {
+        "name": "selector with a deny token in an id is dropped",
+        "input": {"inp": 100, "inp_el": "div#user-pietje > button"},
+        "expected": {"inp": 100}
+    },
+    {
+        "name": "selector whose token only contains a deny word inside a longer part is kept",
+        "input": {"cls": 0.1, "cls_el": "form#signup > input.username-field.filename"},
+        "expected": {"cls": 0.1, "cls_el": "form#signup > input.username-field.filename"}
+    }
+]

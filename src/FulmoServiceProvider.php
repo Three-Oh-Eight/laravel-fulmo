@@ -51,7 +51,10 @@ class FulmoServiceProvider extends ServiceProvider
             ], 'fulmo-config');
 
             $this->publishes([
-                __DIR__.'/../public' => public_path('vendor/fulmo'),
+                // Not the whole directory: fulmo-perf.min.js is served only through the gated
+                // GET {prefix}/perf.js route and must not land in a site's public folder.
+                __DIR__.'/../public/fulmo-consent.min.js' => public_path('vendor/fulmo/fulmo-consent.min.js'),
+                __DIR__.'/../public/VERSION' => public_path('vendor/fulmo/VERSION'),
             ], 'fulmo-assets');
 
             // Publish-only: the app decides when the outbox table is created.

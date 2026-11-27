@@ -346,6 +346,68 @@ Delivery of events (`ForwardEvent`):
 
 Circuit breaker: a connection failure sets a cache flag for `transport.circuit_breaker_seconds`. While it is set nothing is sent, so an unreachable Fulmo does not cost one timeout per item. Timeouts are `transport.timeout` (3 s) and `transport.connect_timeout` (2 s).
 
+## Performance monitoring
+
+The package can forward page speed measurements (Core Web Vitals) as `type: "perf"` events. It is off by default.
+
+```env
+FULMO_PERFORMANCE_ENABLED=true
+```
+
+Turn it on after you have updated your privacy statement. The switch is `performance.enabled` (`FULMO_PERFORMANCE_ENABLED`, default `false`). Both config routes, `GET {prefix}/config` (read by track.js) and `GET {consent_prefix}/config` (read by the banner), are answered by the same controller and report `collect.perf`: `true` only while the switch is on and the visitor's consent grants the Analytics category, `false` otherwise.
+
+**Performance module.** Fulmo's measuring code is a separate file, `public/fulmo-perf.min.js` (vendored unmodified, recorded in `public/VERSION`). The package serves it on `GET {prefix}/perf.js` (route name `fulmo.perf`, `Cache-Control: public, max-age=3600`, no cookie). The route answers 404 while the switch or the tracker (`enabled`) is off. While the switch is on, `<x-fulmo::tracker />` sets `data-perf="/{prefix}/perf.js"` on the track.js tag its loader injects; with the switch off the output is unchanged and track.js never requests the module. track.js loads it only at consent tier 1 or higher, with `collect.perf` true, for a visitor that is not a bot, and only when the Analytics grant was already stored before the page started loading (`FulmoConsent.grantedAtLoad()`): on the page where the visitor gives consent nothing is measured; measuring starts on the next page view. The module is same-origin and gets the loader's nonce, so a CSP needs no extra source for it. It writes no cookie, localStorage or sessionStorage.
+
+**Gate.** A performance event is forwarded only when the switch is on and the visitor's consent tier is 1 or higher (Analytics category granted). The gate runs before anything else: at tier 0, or with the switch off, the beacon is answered with 204 and nothing is forwarded. It is not turned into a `load` event.
+
+**Never forwarded.** A performance event carries no `sid`, no `tid`, no `ip`, no `ua` and no visitor hash, also with `consent.cookieless_visitor_hash` on. Besides the fields below it holds `endpoint`, `s`, `tier`, `type`, `ts`, `path`, `received_at`, `country`, `region`, `consent_flags` and, when the visitor sent a Global Privacy Control signal, `gpc`.
+
+### Performance wire contract
+
+Every field is checked on its own. An invalid, out of range or unknown value is dropped, never clamped, because a clamped value would distort percentiles. A part (a `ttfb_*`, `lcp_*` timing or `inp_*` timing field) is also dropped when its metric is absent or when it is larger than its metric. An event without any of `ttfb`, `fcp`, `lcp`, `inp` or `cls` is dropped as a whole. Times are integer milliseconds from 0 to 60000.
+
+| Field | Type | Range or allowed values |
+|-------|------|-------------------------|
+| `v` | integer | `1` |
+| `tpl` | string | `^[a-z0-9][a-z0-9_./-]{0,63}$` |
+| `browser`, `os`, `device` | string | `^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$` |
+| `nav` | string | `navigate`, `reload`, `back_forward`, `bfcache`, `prerender`, `restore` |
+| `pvt` | string | `first`, `next`, `return` |
+| `proto` | string | `^[a-z0-9][a-z0-9./-]{0,15}$` |
+| `st` | integer | 100 to 599 |
+| `tsz` | integer | 0 to 2147483647 (bytes) |
+| `ect` | string | `slow-2g`, `2g`, `3g`, `4g` |
+| `mem` | number | `0.25`, `0.5`, `1`, `2`, `4`, `8` |
+| `vw` | string | `xs`, `sm`, `md`, `lg`, `xl` |
+| `ttfb`, `fcp`, `lcp`, `inp` | integer | 0 to 60000 ms |
+| `cls` | number | 0 to 10, rounded to 4 decimals |
+| `ttfb_wait`, `ttfb_cache`, `ttfb_dns`, `ttfb_conn`, `ttfb_req` | integer | 0 to 60000 ms, at most `ttfb` |
+| `lcp_ttfb`, `lcp_delay`, `lcp_load`, `lcp_render` | integer | 0 to 60000 ms, at most `lcp` |
+| `inp_input`, `inp_proc`, `inp_pres` | integer | 0 to 60000 ms, at most `inp` |
+| `lcp_el`, `inp_el`, `cls_el` | string | Selector built by the tracker: `SELECTOR_PATTERN`, at most 120 characters, and no `#id` or `.class` token matching `SELECTOR_DENY_TOKEN` |
+| `lcp_type` | string | `image`, `text`, `video`, `bg` |
+| `lcp_ft` | string | `LCP_FILE_TYPES`: `avif`, `webp`, `jpg`, `jpeg`, `png`, `gif`, `svg`, `jxl`, `bmp`, `ico`, `mp4`, `webm`, `ogv`, `mov` |
+| `lcp_lazy` | boolean | `true`, `false` |
+| `lcp_prio` | string | `high`, `low`, `auto` |
+| `lcp_host` | string | A lower case hostname, at most 253 characters |
+| `inp_evt` | string | `INP_EVENT_TYPES`: `pointerdown`, `pointerup`, `pointercancel`, `mousedown`, `mouseup`, `click`, `dblclick`, `auxclick`, `contextmenu`, `touchstart`, `touchend`, `touchcancel`, `keydown`, `keyup`, `keypress`, `beforeinput`, `input`, `compositionstart`, `compositionupdate`, `compositionend` |
+| `loaf` | list | 1 to 3 script entries; more than 3 drops the field. An entry with an invalid sub-field is dropped, except for `path`, which is dropped on its own. |
+
+`SELECTOR_PATTERN` is `^[a-z][a-z0-9-]{0,31}(?:#[a-z][a-z-]{1,30})?(?:\.[a-z][a-z-]{1,30}){0,3}(?: > [a-z][a-z0-9-]{0,31}(?:#[a-z][a-z-]{1,30})?(?:\.[a-z][a-z-]{1,30}){0,3}){0,4}$`: the element and at most four ancestors joined by ` > `, each a tag with an optional id and up to three classes made of lower case letters and dashes. Text content, attribute values and URLs are never part of a selector. `SELECTOR_DENY_TOKEN` is `(^|-)(author|user|byuser|member|profile|customer|account|name)(-|$)`, tested against each `#id` and `.class` token: a token that may name a person (`comment-author-jansen`, `user-pietje`) drops the whole selector. The deny word must be a whole dash-separated part, so `username-field` is kept.
+
+Each `loaf` entry:
+
+| Key | Type | Range or allowed values |
+|-----|------|-------------------------|
+| `dur` | integer | 0 to 60000 ms, required |
+| `host` | string | A lower case hostname, at most 253 characters |
+| `path` | string | Kept only when `fp` is `true`, the path differs from the page `path` and matches `LOAF_PATH_PATTERN` (`^/(?:[A-Za-z0-9._-]{1,40}/){0,6}[A-Za-z0-9._-]{1,64}\.m?js$`), at most 160 characters; otherwise only `path` is dropped and the entry stays. Digit-only segments (a build hash or version) are accepted. |
+| `fn` | string | `^[A-Za-z0-9_$.<>]{1,64}$` |
+| `inv` | string | `LOAF_INVOKER_TYPES`: `user-callback`, `event-listener`, `resolve-promise`, `reject-promise`, `classic-script`, `module-script` |
+| `fp` | boolean | `true` when the script is first party |
+
+Envelope keys `type`, `ts`, `path` and `s` follow the other event types and are not part of this table.
+
 ## Privacy and security notes
 
 - By default no event carries the visitor's IP address or user agent, at any tier, so a tier 0 event (no consent) holds nothing that identifies the visitor and Fulmo derives no visitor hash. Only with `consent.cookieless_visitor_hash` on do `ip` and `ua` leave the forwarder, at consent tier 0 only, in transit, for Fulmo to truncate, hash into a daily rotating visitor id and discard. That is personal data sent without consent: enable it only with a legal basis and a privacy statement that says so. They are never sent at tier 1 or higher, and the package never logs them. Log context carries only the status and the delivery id.

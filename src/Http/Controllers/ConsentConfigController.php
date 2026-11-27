@@ -79,9 +79,10 @@ final class ConsentConfigController
      * cookie's choices, else the strategy defaults; ConsentFlags), the way
      * Fulmo's own ConfigController derives them. `events` covers outbound and
      * download clicks; the tracker endpoint drops each kind whose category is
-     * off. `scrollDepth` only with `sd`, `utm` only with the UTM category.
+     * off. `scrollDepth` only with `sd`, `utm` only with the UTM category,
+     * `perf` only with performance.enabled on and Analytics granted.
      *
-     * @return array{pageView: bool, events: bool, exit: bool, scrollDepth: bool, utm: bool, hashAsPage: bool}
+     * @return array{pageView: bool, events: bool, exit: bool, scrollDepth: bool, utm: bool, hashAsPage: bool, perf: bool}
      */
     private function collect(ConsentGeo $geo, bool $gpc, ?string $cookie): array
     {
@@ -94,6 +95,7 @@ final class ConsentConfigController
             'scrollDepth' => $flags['sd'] === 1,
             'utm' => $flags['utm'] === 1,
             'hashAsPage' => false,
+            'perf' => (bool) config('fulmo-forwarder.performance.enabled', false) && $flags['a'] === 1,
         ];
     }
 
