@@ -32,5 +32,6 @@ return [
         'dl' => ['label' => 'Downloads', 'desc' => 'Welche Dateien heruntergeladen werden, als Teil der Statistiken.'],
         'utm' => ['label' => 'Kampagnenquelle', 'desc' => 'Über welche Kampagne Sie hierher gekommen sind, als Teil der Statistiken.'],
         'mk' => ['label' => 'Marketing', 'desc' => 'Erlaubt uns und unseren Werbepartnern, unsere Werbung zu messen und Ihnen passende Anzeigen zu zeigen.'],
+        'rec' => ['label' => 'Aufzeichnungen und Heatmaps', 'desc' => 'Klicks, Scrollen und Formularnutzung sowie eine Aufzeichnung der Seite, um die Website zu verbessern. Was Sie eingeben, wird nie erfasst.'],
     ],
 ];

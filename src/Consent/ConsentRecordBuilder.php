@@ -158,6 +158,11 @@ final class ConsentRecordBuilder
             $kept['mk'] = 0;
         }
 
+        // Recordings need Analytics and are off under GPC.
+        if (isset($kept['rec']) && ($gpc || ($kept['a'] ?? 0) !== 1)) {
+            $kept['rec'] = 0;
+        }
+
         return $kept;
     }
 

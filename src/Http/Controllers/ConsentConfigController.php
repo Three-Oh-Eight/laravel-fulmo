@@ -84,12 +84,15 @@ final class ConsentConfigController
      * download clicks; the tracker endpoint drops each kind whose category is
      * off. `scrollDepth` only with `sd`, `utm` only with the UTM category,
      * `perf` only with performance.enabled on and Analytics granted.
+     * `heatmap`, `forms` and `replay` only with their `*.enabled` switch on
+     * (default off) and recordings granted (ConsentFlags::recordingsGranted).
      *
-     * @return array{pageView: bool, events: bool, exit: bool, scrollDepth: bool, utm: bool, hashAsPage: bool, perf: bool}
+     * @return array{pageView: bool, events: bool, exit: bool, scrollDepth: bool, utm: bool, hashAsPage: bool, perf: bool, heatmap: bool, forms: bool, replay: bool}
      */
     private function collect(ConsentGeo $geo, bool $gpc, ?string $cookie): array
     {
         $flags = ConsentFlags::flags($geo, $gpc, $cookie);
+        $recordings = ConsentFlags::recordingsGranted($geo, $gpc, $cookie);
 
         return [
             'pageView' => true,
@@ -99,6 +102,9 @@ final class ConsentConfigController
             'utm' => $flags['utm'] === 1,
             'hashAsPage' => false,
             'perf' => (bool) config('fulmo-forwarder.performance.enabled', false) && $flags['a'] === 1,
+            'heatmap' => $recordings && (bool) config('fulmo-forwarder.heatmap.enabled', false),
+            'forms' => $recordings && (bool) config('fulmo-forwarder.forms.enabled', false),
+            'replay' => $recordings && (bool) config('fulmo-forwarder.replay.enabled', false),
         ];
     }
 

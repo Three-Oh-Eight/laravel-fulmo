@@ -51,7 +51,7 @@ it('is named and answers the edge shape field for field', function () {
         ->and($json['ttlSec'])->toBe(600)
         ->and($json['sessionTtlSec'])->toBe(1800)
         ->and($json['fields'])->toBe(['url' => 'path', 'ref' => 'path', 'pathMax' => 1024])
-        ->and($json['collect'])->toBe(['pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false, 'perf' => false]);
+        ->and($json['collect'])->toBe(['pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false, 'perf' => false, 'heatmap' => false, 'forms' => false, 'replay' => false]);
 });
 
 it('resolves each strategy from the trusted geo headers', function (array $headers, string $strategy, string $region, ?string $country, ?string $state, bool $showBanner, string $bannerType, bool $tier0, bool $explicit, bool $gpcSupport) {
@@ -206,6 +206,7 @@ it('derives the collect gates from the resolved consent, scroll depth and utm of
 
     consentConfigGet(['CF-IPCountry' => $country])->assertJsonPath('collect', [
         'pageView' => true, 'events' => $events, 'exit' => true, 'scrollDepth' => false, 'utm' => false, 'hashAsPage' => false, 'perf' => false,
+        'heatmap' => false, 'forms' => false, 'replay' => false,
     ]);
 })->with([
     'eu, no choice' => ['NL', '', false],
@@ -227,8 +228,65 @@ it('opens scroll depth and utm when the site offers them and the visitor chose t
 
     consentConfigGet(['CF-IPCountry' => 'NL'])->assertJsonPath('collect', [
         'pageView' => true, 'events' => false, 'exit' => true, 'scrollDepth' => true, 'utm' => true, 'hashAsPage' => false, 'perf' => false,
+        'heatmap' => false, 'forms' => false, 'replay' => false,
     ]);
 });
+
+it('opens each recording gate only with its switch on and recordings granted', function () {
+    config(['fulmo-forwarder.consent.categories' => ['a', 'rec']]);
+    test()->withUnencryptedCookie('fulmo_consent', 'v=3&a=1&rec=1');
+
+    consentConfigGet(['CF-IPCountry' => 'NL'])
+        ->assertOk()
+        ->assertJsonPath('categories', ['a', 'rec'])
+        ->assertJsonPath('collect.heatmap', false)
+        ->assertJsonPath('collect.forms', false)
+        ->assertJsonPath('collect.replay', false);
+
+    config(['fulmo-forwarder.heatmap.enabled' => true, 'fulmo-forwarder.replay.enabled' => true]);
+
+    consentConfigGet(['CF-IPCountry' => 'NL'])
+        ->assertJsonPath('collect.heatmap', true)
+        ->assertJsonPath('collect.forms', false)
+        ->assertJsonPath('collect.replay', true)
+        ->assertJsonPath('collect.utm', false);
+
+    consentConfigGet(['CF-IPCountry' => 'NL', 'Sec-GPC' => '1'])
+        ->assertJsonPath('collect.heatmap', false)
+        ->assertJsonPath('collect.replay', false);
+});
+
+it('keeps the recording gates shut without an explicit rec choice, also where defaults are on', function (string $country, string $cookie) {
+    config([
+        'fulmo-forwarder.consent.categories' => ['a', 'rec'],
+        'fulmo-forwarder.heatmap.enabled' => true,
+        'fulmo-forwarder.forms.enabled' => true,
+        'fulmo-forwarder.replay.enabled' => true,
+    ]);
+
+    if ($cookie !== '') {
+        test()->withUnencryptedCookie('fulmo_consent', $cookie);
+    }
+
+    consentConfigGet(['CF-IPCountry' => $country])
+        ->assertJsonPath('collect.heatmap', false)
+        ->assertJsonPath('collect.forms', false)
+        ->assertJsonPath('collect.replay', false);
+})->with([
+    'us opt-out, no choice' => ['US', ''],
+    'no banner (MA), no choice' => ['MA', ''],
+    'eu, full word' => ['NL', 'full'],
+    'eu, analytics only' => ['NL', 'v=3&a=1'],
+    'eu, rec without analytics' => ['NL', 'v=3&a=0&rec=1'],
+]);
+
+it('serves label and text for rec in every banner language', function (string $locale) {
+    $categories = trans('fulmo::consent_banner.categories', [], $locale);
+
+    expect($categories)->toBeArray()
+        ->and($categories['rec']['label'] ?? '')->not->toBe('')
+        ->and($categories['rec']['desc'] ?? '')->not->toBe('');
+})->with(['en', 'nl', 'de', 'fr']);
 
 it('serves the banner copy in banner.locale with the configured links', function () {
     config([

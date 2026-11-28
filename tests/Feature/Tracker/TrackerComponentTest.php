@@ -237,6 +237,18 @@ it('allows the exact track.js url in script-src while the tracker is enabled', f
     expect(Fulmo::cspSources('script-src'))->toBe([]);
 });
 
+it('renders the recording tags as inert text/plain scripts beside the loader, never as live tags', function () {
+    $html = trackerRender([
+        'fulmo-forwarder.heatmap.enabled' => true,
+        'fulmo-forwarder.csp_nonce' => fn (): string => 'abc123',
+    ]);
+
+    expect(preg_match_all('#<script[^>]*src="/fulmo/[a-z]+\.js[^"]*"[^>]*>#', $html, $tags))->toBe(1)
+        ->and($tags[0][0])->toContain('type="text/plain"')->toContain('data-consent="a rec"')->toContain('nonce="abc123"')
+        ->and(substr_count($html, 'data-fulmo-tracker'))->toBe(1)
+        ->and(trackerLoader($html))->not->toContain('heatmap.js');
+});
+
 it('uses the application locale for the banner copy when banner.locale is unset', function () {
     trackerBoot();
     app()->setLocale('nl');

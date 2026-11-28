@@ -131,7 +131,8 @@ All keys live in `config/fulmo-forwarder.php`.
 | `prefix` | `fulmo` | URI prefix of the beacon and config routes. |
 | `consent_prefix` | `consent` | URI prefix of the consent banner routes. |
 | `without_middleware` | `[]` | Middleware stripped from the two POST routes. |
-| `max_body_bytes` | `16384` | A declared `Content-Length` above it answers 413; an oversized body without a declared length is silently refused with 204. |
+| `max_body_bytes` | `16384` | A declared `Content-Length` above it answers 413; without a declared length the body itself is measured, with the same 413. |
+| `global_body_guard` | `env('FULMO_GLOBAL_BODY_GUARD', true)` | Prepends the same `Content-Length` check (`GuardFulmoBodySize`) to the application's global middleware stack, so an oversized Fulmo body (the beacon, the consent-log and the three recording endpoints, each with its own limit) is refused with 413 before `TrimStrings` parses it, even when a feature is off. Set it to `false` only when the app runs its own global guard; an app that already has one can drop it and rely on this. The route-level check stays either way. |
 
 ### `limits`
 
@@ -218,7 +219,7 @@ The banner posts every visitor choice to `POST {consent_prefix}/consent-log`. `c
 - `outbox` (default): the record is stored in the `consent_outbox` table and a scheduled command forwards it, so a Fulmo outage loses nothing. At `consent.outbox_cap` undelivered rows the endpoint answers 503 and stores nothing; the banner retries. Needs the published migration.
 - `after_response`: the record is sent once after the response is out. If delivery fails the proof is dropped, so use `outbox` when you cannot lose proofs.
 
-The endpoint answers 202 when accepted, 204 when silently refused (wrong site, invalid body, or an oversized body without a declared length), 413 when a declared `Content-Length` is above `routes.max_body_bytes`, and 503 when not stored.
+The endpoint answers 202 when accepted, 204 when silently refused (wrong site or invalid body), 413 when the body (its declared `Content-Length`, else its measured length) is above the limit, and 503 when not stored.
 
 ### Scheduler
 
@@ -437,6 +438,47 @@ Each `loaf` entry:
 | `fp` | boolean | `true` when the script is first party |
 
 Envelope keys `type`, `ts`, `path` and `s` follow the other event types and are not part of this table.
+
+## Recordings
+
+The package can forward three kinds of recordings to Fulmo. All are off by default.
+
+| Feature | Beacon | Config block | Env switch | What it collects |
+|---------|--------|--------------|------------|------------------|
+| Heatmaps | `POST {prefix}/hm` | `heatmap` | `FULMO_HEATMAP_ENABLED` | Clicks, mouse moves and scroll depth. |
+| Form analytics | `POST {prefix}/fa` | `forms` | `FULMO_FORMS_ENABLED` | Per field interaction events of forms. |
+| Session replay | `POST {prefix}/sr` | `replay` | `FULMO_REPLAY_ENABLED` | rrweb DOM snapshots and events, chunk by chunk: a replayable record of the visit, not a video. |
+
+```env
+FULMO_HEATMAP_ENABLED=true
+FULMO_FORMS_ENABLED=true
+FULMO_REPLAY_ENABLED=true
+```
+
+Each switch needs the tracker on (`enabled`). Turn one on only after your privacy statement is updated, and only when your Fulmo is on a version that accepts recordings from a consent source; an older Fulmo refuses them.
+
+**Consent.** Recordings have their own consent category, `rec`. Add it to `consent.categories` (for example `['a', 'om', 'dl', 'rec']`); a site that does not list it never offers it, and no recording is forwarded. The visitor must choose it explicitly. It requires Analytics (`a`), is never on by default under any strategy, is off when the visitor sends Global Privacy Control, and is only granted where the policy permits consent tier 2. Returning visitors are asked again when `rec` is offered and missing from their stored choice. The grant is checked twice: the beacon route here, and again by Fulmo, which ignores any tier the package sends and drops the recording when the grant does not hold.
+
+**Scripts.** For each enabled feature `<x-fulmo::tracker />` renders a `<script type="text/plain" data-consent="a rec">` tag that the banner activates only after the visitor granted Analytics and Recordings. The scripts, including rrweb for replay, are vendored in the package (`public/fulmo-heatmap.min.js`, `fulmo-forms.min.js`, `fulmo-replay.min.js`) and served by your own app on `GET {prefix}/heatmap.js`, `{prefix}/forms.js` and `{prefix}/replay.js`. A visitor's browser makes no request to a third party; the licences of the bundled code are in `public/THIRD_PARTY_LICENSES.md`. A revoked choice stops the scripts and discards what they had buffered.
+
+**What replay records.** The text of the page is recorded, so anything a visitor can read on a page may end up in a replay. Form inputs are masked. Opt out per element with the `sr-mask` class (text is masked), the `sr-block` class (the element is not recorded at all) or the `data-sr-*` attributes of the replay script. Keep pages with sensitive content out of scope that way.
+
+**Your duty.** Describe heatmaps, form analytics and session replay, including that page text is recorded, in your privacy statement before you switch them on.
+
+**Limits.** Each beacon has its own body limit and its own rate limits, apart from the page views.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `heatmap.max_body_bytes`, `forms.max_body_bytes` | `65536` | A declared `Content-Length` above it answers 413. |
+| `replay.max_body_bytes` | `1000000` | Same, for a replay chunk. |
+| `limits.heatmap_per_ip`, `limits.forms_per_ip` | `60` | Requests per minute per address. |
+| `limits.heatmap_global`, `limits.forms_global` | `1200` | Requests per minute from all visitors together. |
+| `limits.replay_per_ip` | `30` | Requests per minute per address. |
+| `limits.replay_global` | `600` | Requests per minute from all visitors together. |
+
+The limits are also enforced by `routes.global_body_guard` before the body is parsed (see `routes`).
+
+**Queue size.** Recordings are delivered by `ThreeOhEight\Fulmo\Jobs\ForwardRecording` through a `RecordingTransport` (`Fulmo::transportUsing()` takes it as an optional third closure), under the same `dispatch` settings as events. The job holds the envelope gzipped and is encrypted, so a replay chunk can still be large in the queue store. Amazon SQS caps a message at 256 KiB: with SQS use `dispatch.mode` `after_response`, which runs the job in the same process without queueing it. There is no separate config key for the job size.
 
 ## Privacy and security notes
 

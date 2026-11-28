@@ -67,7 +67,11 @@ final class ConsentCookie
      * `a` off, and the word and bare integer forms (which carry only a tier,
      * granting `a` from tier 1 and `utm` at tier 2), leave `mk` false.
      *
-     * @return array{v: ?int, a: bool, sd: bool, om: bool, dl: bool, utm: bool, mk: ?bool}|null
+     * `rec` (recordings) is only ever true when the granular cookie states
+     * `rec=1`: absent means false, and the word and bare integer forms
+     * (`full` included) never grant it.
+     *
+     * @return array{v: ?int, a: bool, sd: bool, om: bool, dl: bool, utm: bool, mk: ?bool, rec: bool}|null
      */
     public static function flags(?string $raw): ?array
     {
@@ -80,7 +84,7 @@ final class ConsentCookie
         $value = trim(rawurldecode((string) $raw));
 
         if (! str_contains($value, '=')) {
-            return ['v' => null, 'a' => $tier >= 1, 'sd' => false, 'om' => false, 'dl' => false, 'utm' => $tier >= 2, 'mk' => false];
+            return ['v' => null, 'a' => $tier >= 1, 'sd' => false, 'om' => false, 'dl' => false, 'utm' => $tier >= 2, 'mk' => false, 'rec' => false];
         }
 
         $a = self::flag($value, 'a') === 1;
@@ -94,6 +98,7 @@ final class ConsentCookie
             'dl' => self::flag($value, 'dl') === 1,
             'utm' => self::flag($value, 'utm') === 1,
             'mk' => $mk !== null ? self::parseInt($mk) === 1 : ($a ? null : false),
+            'rec' => self::flag($value, 'rec') === 1,
         ];
     }
 

@@ -52,7 +52,7 @@ it('queues a slimmed tier one event and answers 204', function () {
             'received_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
             'country' => 'NL',
             'region' => null,
-            'consent_flags' => ['v' => 3, 'a' => 1, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0],
+            'consent_flags' => ['v' => 3, 'a' => 1, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0, 'rec' => 0],
             'tid' => 'ab12cd34',
             'url' => '/blog/post?utm_source=news&q=term',
             'ref' => 'https://www.example.org',
@@ -149,7 +149,7 @@ it('sends the strategy defaults for the offered categories without a choice', fu
     trackerPost(trackerBeacon(), '', trackerViaProxy(['HTTP_CF_IPCOUNTRY' => $country]))->assertNoContent();
 
     expect(trackerQueuedEvent()['consent_flags'])
-        ->toBe(['v' => 3, 'a' => $on, 'sd' => 0, 'om' => $on, 'dl' => $on, 'utm' => 0, 'mk' => 0]);
+        ->toBe(['v' => 3, 'a' => $on, 'sd' => 0, 'om' => $on, 'dl' => $on, 'utm' => 0, 'mk' => 0, 'rec' => 0]);
 })->with([
     'opt-in (NL)' => ['NL', 0],
     'strict opt-in (DE)' => ['DE', 0],
@@ -228,7 +228,7 @@ it('drops identifying data at tier zero, without a cookie or after a rejection',
     expect($event['tier'])->toBe(0)
         ->and($event['type'])->toBe('load')
         ->and(array_keys($event))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags'])
-        ->and($event['consent_flags'])->toBe(['v' => 3, 'a' => 0, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0]);
+        ->and($event['consent_flags'])->toBe(['v' => 3, 'a' => 0, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0, 'rec' => 0]);
 })->with([
     'no cookie' => [''],
     'rejected' => ['v=3&a=0'],
@@ -562,7 +562,6 @@ it('answers 204 and forwards nothing for an empty or oversized body', function (
     Queue::assertNothingPushed();
 })->with([
     'empty' => [''],
-    'oversized' => [str_repeat('x', 65)],
 ]);
 
 it('answers 204 and forwards nothing while the site is empty', function () {

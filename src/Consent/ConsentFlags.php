@@ -49,7 +49,12 @@ final class ConsentFlags
      * derives from the flags is exactly the one applied here. The clamp only
      * ever lowers a flag.
      *
-     * @return array{v: int, a: int, sd: int, om: int, dl: int, utm: int, mk: int}
+     * `rec` (recordings) is the exception to the defaults: it is never on by
+     * strategy default, only from a cookie stating `rec=1`, and it is 0
+     * under GPC and whenever `a` ends up 0. Whether recordings may actually
+     * be collected is recordingsGranted(), which also checks the policy.
+     *
+     * @return array{v: int, a: int, sd: int, om: int, dl: int, utm: int, mk: int, rec: int}
      */
     public static function flags(ConsentGeo $geo, bool $gpc, ?string $cookie, ?int $tier = null): array
     {
@@ -62,9 +67,9 @@ final class ConsentFlags
         $flags = ['v' => $stored['v'] ?? 3];
 
         foreach (ConsentCategories::ALL as $key) {
-            $on = $stored[$key] ?? $defaultOn;
+            $on = $stored[$key] ?? ($key === 'rec' ? false : $defaultOn);
 
-            if (! in_array($key, $offered, true) || ($key === 'mk' && $gpc)) {
+            if (! in_array($key, $offered, true) || (in_array($key, ['mk', 'rec'], true) && $gpc)) {
                 $on = false;
             }
 
@@ -79,7 +84,35 @@ final class ConsentFlags
             $flags['utm'] = 0;
         }
 
-        /** @var array{v: int, a: int, sd: int, om: int, dl: int, utm: int, mk: int} $flags */
+        if ($flags['a'] !== 1) {
+            $flags['rec'] = 0;
+        }
+
+        /** @var array{v: int, a: int, sd: int, om: int, dl: int, utm: int, mk: int, rec: int} $flags */
         return $flags;
+    }
+
+    /**
+     * Whether heatmaps, form analytics and session replay may be collected
+     * for this visitor, the rule Fulmo re-derives server-side: the site
+     * offers `rec` (and `a`), the cookie explicitly states `a=1` and
+     * `rec=1`, there is no GPC signal, and the policy permits tier 2 for a
+     * full grant (min(ConsentStrategy::tier for `full`, maxTier()) is 2).
+     * Independent of `utm`, and never true from a strategy default: without
+     * a granular cookie it is false.
+     */
+    public static function recordingsGranted(ConsentGeo $geo, bool $gpc, ?string $cookie): bool
+    {
+        if ($gpc || ! ConsentCategories::isOffered('rec') || ! ConsentCategories::isOffered('a')) {
+            return false;
+        }
+
+        $stored = ConsentCookie::flags($cookie);
+
+        if ($stored === null || ! $stored['a'] || ! $stored['rec']) {
+            return false;
+        }
+
+        return min(ConsentStrategy::tier($geo->country, $geo->region, $gpc, 'full'), self::maxTier()) === 2;
     }
 }

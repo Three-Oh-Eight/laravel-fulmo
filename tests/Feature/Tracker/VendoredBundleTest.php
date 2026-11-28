@@ -16,7 +16,7 @@ function vendoredBundleNote(): array
     $note = [];
 
     foreach (file(dirname(__DIR__, 3).'/public/VERSION', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
-        if (preg_match('/^(version|source|sha256|bytes|vendored|perf-sha256|perf-bytes):\s*(.+)$/', $line, $m) === 1) {
+        if (preg_match('/^(version|source|sha256|bytes|vendored|perf-sha256|perf-bytes|heatmap-sha256|heatmap-bytes|forms-sha256|forms-bytes|replay-sha256|replay-bytes):\s*(.+)$/', $line, $m) === 1) {
             $note[$m[1]] = trim($m[2]);
         }
     }
@@ -44,6 +44,36 @@ it('records the sha256 and byte size of the vendored performance module', functi
     expect(vendoredBundleNote())->toHaveKeys(['perf-sha256', 'perf-bytes'])
         ->and(hash_file('sha256', $module))->toBe(vendoredBundleNote()['perf-sha256'])
         ->and(filesize($module))->toBe((int) vendoredBundleNote()['perf-bytes']);
+});
+
+it('records the sha256 and byte size of each vendored recording script', function (string $key, string $file) {
+    $script = dirname(__DIR__, 3).'/public/'.$file;
+
+    expect(vendoredBundleNote())->toHaveKeys([$key.'-sha256', $key.'-bytes'])
+        ->and(hash_file('sha256', $script))->toBe(vendoredBundleNote()[$key.'-sha256'])
+        ->and(filesize($script))->toBe((int) vendoredBundleNote()[$key.'-bytes']);
+})->with([
+    'heatmap' => ['heatmap', 'fulmo-heatmap.min.js'],
+    'forms' => ['forms', 'fulmo-forms.min.js'],
+    'replay' => ['replay', 'fulmo-replay.min.js'],
+]);
+
+it('ships every vendored script without a third-party request host', function () {
+    $hosts = [];
+
+    foreach (glob(dirname(__DIR__, 3).'/public/*.js') ?: [] as $file) {
+        preg_match_all('#https?://([A-Za-z0-9._-]+)#', (string) file_get_contents($file), $matches);
+        $hosts = array_merge($hosts, $matches[1]);
+    }
+
+    // www.w3.org is an XML namespace string, never requested.
+    expect(array_values(array_diff(array_unique($hosts), ['www.w3.org'])))->toBe([]);
+});
+
+it('ships the licence texts of the code bundled into the replay script', function () {
+    $licenses = (string) file_get_contents(dirname(__DIR__, 3).'/public/THIRD_PARTY_LICENSES.md');
+
+    expect($licenses)->toContain('rrweb 2.2.2')->toContain('MIT License');
 });
 
 it('ships a performance module that touches no device storage', function () {

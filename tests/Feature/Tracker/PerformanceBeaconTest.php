@@ -84,7 +84,7 @@ it('forwards a tier one perf event without any identifier', function (array $con
         'received_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
         'country' => null,
         'region' => null,
-        'consent_flags' => ['v' => 3, 'a' => 1, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0],
+        'consent_flags' => ['v' => 3, 'a' => 1, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0, 'rec' => 0],
         'v' => 1,
         'tpl' => 'blog/show',
         'nav' => 'navigate',

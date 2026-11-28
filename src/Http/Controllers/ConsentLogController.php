@@ -43,10 +43,20 @@ final class ConsentLogController
 {
     public function __invoke(Request $request, ConsentRecordBuilder $builder): Response
     {
-        $record = $builder->build($request);
+        try {
+            $record = $builder->build($request);
+        } catch (Throwable $e) {
+            // Class and code only: never the payload, ip or ua.
+            Log::warning('Fulmo consent record could not be built.', [
+                'exception' => $e::class,
+                'code' => $e->getCode(),
+            ]);
+
+            return $this->answer(204);
+        }
 
         if ($record === null) {
-            return response()->noContent();
+            return $this->answer(204);
         }
 
         try {

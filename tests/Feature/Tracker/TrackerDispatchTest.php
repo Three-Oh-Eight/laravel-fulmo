@@ -138,8 +138,8 @@ it('refuses a body over max_body_bytes sent without Content-Length', function ()
     trackerBoot(['fulmo-forwarder.routes.max_body_bytes' => strlen($raw) - 1]);
     Queue::fake();
 
-    // 204, not the middleware's 413: no length was declared, so only the bounded read can refuse it.
-    trackerPost($raw, 'v=3&a=1')->assertNoContent();
+    // No length was declared: the body guard measures the body itself.
+    trackerPost($raw, 'v=3&a=1')->assertStatus(413);
 
     Queue::assertNothingPushed();
 });

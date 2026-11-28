@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace ThreeOhEight\Fulmo;
 
 use Illuminate\Contracts\Container\Container;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Support\ServiceProvider;
 use ThreeOhEight\Fulmo\Consent\ConsentCookie;
 use ThreeOhEight\Fulmo\Console\ForwardConsentProofs;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
+use ThreeOhEight\Fulmo\Contracts\RecordingTransport;
+use ThreeOhEight\Fulmo\Http\Middleware\GuardFulmoBodySize;
 use ThreeOhEight\Fulmo\Tracker\ScriptVersion;
 use ThreeOhEight\Fulmo\Transport\HttpTransport;
 
@@ -23,11 +27,12 @@ class FulmoServiceProvider extends ServiceProvider
         $this->app->singleton(Fulmo::class);
         $this->app->singleton(ScriptVersion::class);
 
-        // One HTTP transport for both contracts. The "If" variants keep a binding the app made first;
+        // One HTTP transport for all three contracts. The "If" variants keep a binding the app made first;
         // one made later, or through Fulmo::transportUsing(), replaces these.
         $this->app->singleton(HttpTransport::class);
         $this->app->singletonIf(EventTransport::class, static fn (Container $app): EventTransport => $app->make(HttpTransport::class));
         $this->app->singletonIf(ConsentProofTransport::class, static fn (Container $app): ConsentProofTransport => $app->make(HttpTransport::class));
+        $this->app->singletonIf(RecordingTransport::class, static fn (Container $app): RecordingTransport => $app->make(HttpTransport::class));
     }
 
     public function boot(): void
@@ -42,6 +47,15 @@ class FulmoServiceProvider extends ServiceProvider
 
         // consent.js writes the consent cookie in plain text; encrypted, the app would read it as null.
         EncryptCookies::except(ConsentCookie::NAME);
+
+        // Ahead of TrimStrings, which would json-decode an oversized Fulmo body first.
+        if ((bool) config('fulmo-forwarder.routes.global_body_guard', true)) {
+            $this->callAfterResolving(HttpKernel::class, static function (HttpKernel $kernel): void {
+                if ($kernel instanceof Kernel && ! $kernel->hasMiddleware(GuardFulmoBodySize::class)) {
+                    $kernel->prependMiddleware(GuardFulmoBodySize::class);
+                }
+            });
+        }
 
         if ($this->app->runningInConsole()) {
             $this->commands([

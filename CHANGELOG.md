@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Recordings: heatmaps (`POST {prefix}/hm`), form analytics (`{prefix}/fa`) and session replay (`{prefix}/sr`), each off by default (`FULMO_HEATMAP_ENABLED`, `FULMO_FORMS_ENABLED`, `FULMO_REPLAY_ENABLED`) with its own body limit (`heatmap`, `forms`, `replay` `max_body_bytes`) and rate limits (`limits.*_per_ip`, `limits.*_global`). Forwarded to Fulmo through `Contracts\RecordingTransport` and the `ForwardRecording` job; `Fulmo::transportUsing()` takes an optional third closure.
+- The `rec` consent category (list it in `consent.categories`): explicit choice, requires Analytics, never on by default, off under GPC. The grant is re-checked by Fulmo.
+- Script routes `GET {prefix}/heatmap.js`, `{prefix}/forms.js` and `{prefix}/replay.js` serving the vendored scripts (rrweb included, see `public/THIRD_PARTY_LICENSES.md`); `<x-fulmo::tracker />` renders them as consent gated tags for each enabled feature.
+- `routes.global_body_guard` (`FULMO_GLOBAL_BODY_GUARD`, default `true`): `GuardFulmoBodySize` is prepended to the global middleware stack.
+
+### Fixed
+
+- An oversized Fulmo body is rejected by `Content-Length` before `TrimStrings` parses it.
+- The consent-log endpoint answers 204 when building the consent record throws.
+
 ## [0.4.0] - 2026-11-28
 
 ### Added

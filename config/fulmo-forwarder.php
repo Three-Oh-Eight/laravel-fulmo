@@ -56,7 +56,10 @@ return [
     | the consent banner endpoints. without_middleware lists middleware to
     | strip from these routes (for example CSRF and cookie encryption).
     | A body above max_body_bytes is dropped, with a 413 when Content-Length
-    | already says so.
+    | already says so. global_body_guard prepends that Content-Length check
+    | to the global middleware stack, so an oversized Fulmo body is refused
+    | before TrimStrings parses it; switch it off only if the app runs its
+    | own guard.
     |
     */
 
@@ -68,6 +71,8 @@ return [
         'without_middleware' => [],
 
         'max_body_bytes' => 16384,
+
+        'global_body_guard' => (bool) env('FULMO_GLOBAL_BODY_GUARD', true),
     ],
 
     /*
@@ -90,6 +95,18 @@ return [
         'consent_log_per_ip' => 20,
 
         'consent_log' => 100,
+
+        'heatmap_per_ip' => 60,
+
+        'heatmap_global' => 1200,
+
+        'forms_per_ip' => 60,
+
+        'forms_global' => 1200,
+
+        'replay_per_ip' => 30,
+
+        'replay_global' => 600,
     ],
 
     /*
@@ -219,6 +236,41 @@ return [
 
     'performance' => [
         'enabled' => (bool) env('FULMO_PERFORMANCE_ENABLED', false),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Recordings
+    |--------------------------------------------------------------------------
+    |
+    | Heatmaps (POST {prefix}/hm), form analytics ({prefix}/fa) and session
+    | replay ({prefix}/sr), each off by default and only with the tracker on.
+    | A beacon is forwarded only when the visitor chose the `rec` category
+    | (list it in consent.categories) together with Analytics, without GPC,
+    | where the policy permits tier 2. Replay records the page text; inputs
+    | are masked. max_body_bytes is each beacon's request body limit, with a
+    | 413 when Content-Length already says more; heatmap_per_ip and the
+    | other *_per_ip and *_global entries under limits are their own rate
+    | limits, apart from the page views.
+    |
+    */
+
+    'heatmap' => [
+        'enabled' => (bool) env('FULMO_HEATMAP_ENABLED', false),
+
+        'max_body_bytes' => 65536,
+    ],
+
+    'forms' => [
+        'enabled' => (bool) env('FULMO_FORMS_ENABLED', false),
+
+        'max_body_bytes' => 65536,
+    ],
+
+    'replay' => [
+        'enabled' => (bool) env('FULMO_REPLAY_ENABLED', false),
+
+        'max_body_bytes' => 1000000,
     ],
 
     /*

@@ -11,16 +11,19 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
+use ThreeOhEight\Fulmo\Contracts\RecordingTransport;
+use ThreeOhEight\Fulmo\Recording\Recording;
 
 /**
  * The signed HTTP channel to Fulmo's webhooks as the consent source this app
  * is known by (config fulmo-forwarder.transport: url, source_id, secret).
  * Events go to {url}/webhook/analytics, consent proofs to {url}/webhook/consent,
- * each as `{"events":[item]}` with exactly one item, signed by WebhookSigner
- * over the exact bytes posted.
+ * recordings to {url}/webhook/heatmap|forms|sessions, each as
+ * `{"events":[item]}` with exactly one item, signed by WebhookSigner over the
+ * exact bytes posted.
  *
- * One class serves both contracts: the signer, the timeouts and the circuit
- * breaker are shared, only the path differs.
+ * One class serves all three contracts: the signer, the timeouts and the
+ * circuit breaker are shared, only the path differs.
  *
  * No redirects are followed: a 3xx would replay the signed body to wherever
  * it points, so it comes back as a plain status. A connection failure opens
@@ -28,7 +31,7 @@ use ThreeOhEight\Fulmo\Contracts\EventTransport;
  * while it is open nothing is sent, so an unreachable Fulmo does not hold a
  * worker for another timeout per item. Nothing is logged here.
  */
-final class HttpTransport implements ConsentProofTransport, EventTransport
+final class HttpTransport implements ConsentProofTransport, EventTransport, RecordingTransport
 {
     /** The cache flag set while Fulmo is considered unreachable. */
     public const string CIRCUIT_KEY = 'fulmo-forwarder:circuit-open';
@@ -54,6 +57,16 @@ final class HttpTransport implements ConsentProofTransport, EventTransport
     }
 
     /**
+     * Posts a recording envelope to the feature's webhook (Recording::webhookPath()).
+     *
+     * @param  array<string, mixed>  $envelope
+     */
+    public function sendRecording(Recording $recording, array $envelope, string $deliveryId): TransportResult
+    {
+        return $this->post($recording->webhookPath(), self::recordingBody($envelope), $deliveryId);
+    }
+
+    /**
      * The exact body that is signed and posted for one item.
      *
      * @param  array<string, mixed>  $item
@@ -61,6 +74,21 @@ final class HttpTransport implements ConsentProofTransport, EventTransport
     public static function body(array $item): string
     {
         return (string) json_encode(['events' => [$item]], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    /**
+     * The exact body that is signed and posted for one recording envelope.
+     * Unicode stays unescaped: a \uXXXX escape would grow browser text up to
+     * 3x past Fulmo's body cap (Recording::fulmoMaxBodyBytes()).
+     *
+     * @param  array<string, mixed>  $envelope
+     */
+    public static function recordingBody(array $envelope): string
+    {
+        return (string) json_encode(
+            ['events' => [$envelope]],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE,
+        );
     }
 
     /** Whether a URL, a source id and a secret are all set. */

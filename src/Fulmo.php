@@ -14,12 +14,16 @@ use ThreeOhEight\Fulmo\Consent\ConsentRateKey;
 use ThreeOhEight\Fulmo\Consent\ConsentRecordBuilder;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
+use ThreeOhEight\Fulmo\Contracts\RecordingTransport;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentConfigController;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentLogController;
 use ThreeOhEight\Fulmo\Http\Controllers\PerformanceScriptController;
+use ThreeOhEight\Fulmo\Http\Controllers\RecordingController;
+use ThreeOhEight\Fulmo\Http\Controllers\RecordingScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerController;
 use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
 use ThreeOhEight\Fulmo\Http\Middleware\RejectOversizedBody;
+use ThreeOhEight\Fulmo\Recording\Recording;
 use ThreeOhEight\Fulmo\Tracker\ScriptVersion;
 
 class Fulmo
@@ -130,6 +134,25 @@ class Fulmo
     }
 
     /**
+     * Whether a recording feature is switched on: the tracker (enabled())
+     * plus fulmo-forwarder.{heatmap|forms|replay}.enabled
+     * (FULMO_HEATMAP_ENABLED, FULMO_FORMS_ENABLED, FULMO_REPLAY_ENABLED,
+     * each off by default). It gates POST {prefix}/hm|fa|sr.
+     */
+    public function recordingEnabled(Recording $recording): bool
+    {
+        return $this->enabled() && (bool) config('fulmo-forwarder.'.$recording->configKey().'.enabled', false);
+    }
+
+    /** The request body limit in bytes of a recording beacon: its max_body_bytes, else the default. */
+    public function recordingMaxBodyBytes(Recording $recording): int
+    {
+        $limit = config('fulmo-forwarder.'.$recording->configKey().'.max_body_bytes');
+
+        return is_numeric($limit) && (int) $limit > 0 ? (int) $limit : $recording->defaultMaxBodyBytes();
+    }
+
+    /**
      * track.js's data-perf: the same-origin path of GET {prefix}/perf.js
      * while the tracker and performance monitoring are on, else null (no
      * attribute, so track.js never loads the module). It carries the
@@ -143,6 +166,26 @@ class Fulmo
         }
 
         return $this->versionedUrl($this->trackerBase().'/perf.js', PerformanceScriptController::FILE);
+    }
+
+    /** The route path of a recording script relative to the tracker prefix: heatmap.js, forms.js or replay.js. */
+    private function recordingScriptPath(Recording $recording): string
+    {
+        return $recording->configKey().'.js';
+    }
+
+    /**
+     * A recording script's src: the same-origin path of
+     * GET {prefix}/heatmap.js|forms.js|replay.js with the vendored file's
+     * content version (?v=), so a new release is fetched at once. The tag is
+     * type="text/plain" until the visitor grants Analytics and Recordings.
+     */
+    public function recordingScriptUrl(Recording $recording): string
+    {
+        return $this->versionedUrl(
+            $this->trackerBase().'/'.$this->recordingScriptPath($recording),
+            RecordingScriptController::file($recording),
+        );
     }
 
     /**
@@ -208,7 +251,10 @@ class Fulmo
      * the consent routes answer while consentEnabled(), the beacon while
      * enabled() (the tracker), and GET {prefix}/config while either is on.
      * GET {prefix}/perf.js serves the performance module while enabled() and
-     * performanceEnabled() are both on.
+     * performanceEnabled() are both on. POST {prefix}/hm, {prefix}/fa and
+     * {prefix}/sr (routes fulmo.heatmap, fulmo.forms, fulmo.replay) take the
+     * recording beacons while recordingEnabled() says so, each with its own
+     * body limit and limiter (Recording::limiter()).
      */
     public function routes(): void
     {
@@ -257,6 +303,24 @@ class Fulmo
                     ])
                     ->withoutMiddleware($without)
                     ->name('event');
+
+                foreach (Recording::cases() as $recording) {
+                    Route::get($this->recordingScriptPath($recording), RecordingScriptController::class)
+                        ->middleware(EnsureEnabled::class.':'.$recording->configKey())
+                        ->withoutMiddleware($without)
+                        ->defaults('recording', $recording->value)
+                        ->name($recording->configKey().'-script');
+
+                    Route::post($recording->routePath(), RecordingController::class)
+                        ->middleware([
+                            EnsureEnabled::class.':'.$recording->configKey(),
+                            RejectOversizedBody::class.':'.$this->recordingMaxBodyBytes($recording),
+                            'throttle:'.$recording->limiter(),
+                        ])
+                        ->withoutMiddleware($without)
+                        ->defaults('recording', $recording->value)
+                        ->name($recording->configKey());
+                }
             });
     }
 
@@ -284,6 +348,24 @@ class Fulmo
             Limit::perMinute((int) config('fulmo-forwarder.limits.consent_log', 100))
                 ->by('consent-log:global'),
         ]);
+
+        // One limiter per recording feature, apart from the page-view one, so
+        // a busy replay never costs a visitor their page views.
+        foreach (Recording::cases() as $recording) {
+            $name = $recording->limiter();
+            $key = $recording->configKey();
+            [$perIp, $global] = match ($recording) {
+                Recording::Heatmap, Recording::Forms => [60, 1200],
+                Recording::Replay => [30, 600],
+            };
+
+            RateLimiter::for($name, static fn (Request $request): array => [
+                Limit::perMinute((int) config("fulmo-forwarder.limits.{$key}_per_ip", $perIp))
+                    ->by(ConsentRateKey::for($name, $request)),
+                Limit::perMinute((int) config("fulmo-forwarder.limits.{$key}_global", $global))
+                    ->by($name.':global'),
+            ]);
+        }
     }
 
     /**
@@ -330,16 +412,18 @@ class Fulmo
     }
 
     /**
-     * Swap the transport that delivers tracker events, consent proofs, or
-     * both, for example with an in-process one. Each resolver receives the
-     * container and returns the transport; null leaves that one as it is.
-     * A plain container binding of EventTransport or ConsentProofTransport
-     * in the app does the same.
+     * Swap the transport that delivers tracker events, consent proofs or
+     * recordings, for example with an in-process one. Each resolver receives
+     * the container and returns the transport; null leaves that one as it is,
+     * so recordings keep the HTTP transport when only events are swapped. A
+     * plain container binding of EventTransport, ConsentProofTransport or
+     * RecordingTransport in the app does the same.
      *
      * @param  (Closure(Container): EventTransport)|null  $events
      * @param  (Closure(Container): ConsentProofTransport)|null  $proofs
+     * @param  (Closure(Container): RecordingTransport)|null  $recordings
      */
-    public function transportUsing(?Closure $events = null, ?Closure $proofs = null): void
+    public function transportUsing(?Closure $events = null, ?Closure $proofs = null, ?Closure $recordings = null): void
     {
         if ($events !== null) {
             $this->app->singleton(EventTransport::class, $events);
@@ -347,6 +431,10 @@ class Fulmo
 
         if ($proofs !== null) {
             $this->app->singleton(ConsentProofTransport::class, $proofs);
+        }
+
+        if ($recordings !== null) {
+            $this->app->singleton(RecordingTransport::class, $recordings);
         }
     }
 }

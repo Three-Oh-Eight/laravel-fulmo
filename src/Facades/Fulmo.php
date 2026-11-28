@@ -14,7 +14,10 @@ use Illuminate\Support\Facades\Facade;
  * @method static string trackerScriptUrl() scriptUrl() with ?v= (track.js's content version as Fulmo publishes it) when one is known.
  * @method static bool trackerEnabled() enabled() plus a site and a script URL; renders the loader, decides cspSources().
  * @method static bool performanceEnabled()
+ * @method static bool recordingEnabled(\ThreeOhEight\Fulmo\Recording\Recording $recording) The tracker plus that feature's enabled switch; gates POST {prefix}/hm|fa|sr.
+ * @method static int recordingMaxBodyBytes(\ThreeOhEight\Fulmo\Recording\Recording $recording) The feature's max_body_bytes, else its default.
  * @method static string|null performanceScriptUrl() GET {prefix}/perf.js with ?v= (the module's content version), null while off.
+ * @method static string recordingScriptUrl(\ThreeOhEight\Fulmo\Recording\Recording $recording) GET {prefix}/heatmap.js|forms.js|replay.js with ?v= (the vendored file's content version).
  * @method static string consentScriptUrl() The published consent bundle's URL with ?v= (its content version) when the file exists.
  * @method static string|null assetVersion(string $path) First 12 hex characters of the file's sha256, null when missing.
  * @method static string trackerBase()
@@ -23,7 +26,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static void registerRateLimiters()
  * @method static array cspSources(string $directive = 'script-src')
  * @method static string|null cspNonce()
- * @method static void transportUsing(?\Closure $events = null, ?\Closure $proofs = null)
+ * @method static void transportUsing(?\Closure $events = null, ?\Closure $proofs = null, ?\Closure $recordings = null)
  *
  * @see \ThreeOhEight\Fulmo\Fulmo
  */

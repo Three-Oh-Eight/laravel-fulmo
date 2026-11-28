@@ -60,8 +60,13 @@ it('lets a declared body at the limit through', function () {
     Queue::assertPushed(ForwardEvent::class, 1);
 });
 
-it('is disabled before the body limit is checked', function () {
-    trackerBoot(['fulmo-forwarder.enabled' => false, 'fulmo-forwarder.routes.max_body_bytes' => 64]);
+it('is disabled before the route-level body limit is checked', function () {
+    // The global guard answers 413 first (GlobalBodyGuardTest); this pins the route middleware order.
+    trackerBoot([
+        'fulmo-forwarder.enabled' => false,
+        'fulmo-forwarder.routes.max_body_bytes' => 64,
+        'fulmo-forwarder.routes.global_body_guard' => false,
+    ]);
 
     trackerPost(trackerBeacon(), server: ['CONTENT_LENGTH' => '65'])->assertNotFound();
 });

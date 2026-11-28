@@ -9,7 +9,9 @@ namespace ThreeOhEight\Fulmo\Consent;
  * (fulmo-forwarder.consent.categories), the way fulmo-edge
  * `DomainConfig::offered_categories` reads a site's list: canonical order,
  * unknown ids and duplicates ignored, a missing or non-array value meaning
- * everything but marketing. `core` is implied and never listed.
+ * everything but marketing and recordings (`rec`: heatmaps, form analytics
+ * and session replay), which are offered only when the site lists them.
+ * `core` is implied and never listed.
  *
  * fulmo-forwarder.consent.never_offered names categories this site never
  * collects: they are left out whatever the categories list says. They stay
@@ -19,9 +21,9 @@ namespace ThreeOhEight\Fulmo\Consent;
 final class ConsentCategories
 {
     /** Every optional category, in canonical order. */
-    public const array ALL = ['a', 'sd', 'om', 'dl', 'utm', 'mk'];
+    public const array ALL = ['a', 'sd', 'om', 'dl', 'utm', 'mk', 'rec'];
 
-    /** Offered when a site configures nothing: all but marketing. */
+    /** Offered when a site configures nothing: all but marketing and recordings. */
     public const array DEFAULT = ['a', 'sd', 'om', 'dl', 'utm'];
 
     /**

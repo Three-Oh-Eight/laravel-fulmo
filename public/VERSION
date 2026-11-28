@@ -1,9 +1,9 @@
 fulmo-consent.min.js: the Fulmo consent-only bundle, vendored unmodified.
 
 version: 2.0.0 (Fulmo public/js/dist/manifest.json)
-source:  Fulmo public/js/dist/fulmo-consent.min.js, built 2026-11-28 with FulmoConsent.grantedAtLoad() and the config lawLabel on the location line
-sha256:  b2ad809d879ccc9127b1d08ba27845dd11a5316ffdf4337c03d3f4a944e76287
-bytes:   30231
+source:  Fulmo public/js/dist/fulmo-consent.min.js, built 2026-11-28 with FulmoConsent.grantedAtLoad(), the config lawLabel on the location line and the `rec` (Recordings) category
+sha256:  51153c0f66b1f7e6424b55d33f43c8503f6d4f52b5982724854658c69d9acc3a
+bytes:   31494
 vendored: 2026-11-28
 
 fulmo-perf.min.js: the Fulmo performance module (Fulmo public/js/dist/perf.min.js), vendored unmodified.
@@ -12,6 +12,20 @@ It is not part of the fulmo-assets publish tag.
 
 perf-sha256: 8b262ed525c5fea00d235e0998c82d87489b24c40bd1b185c14d33d889432f2d
 perf-bytes:  20447
+
+fulmo-heatmap.min.js, fulmo-forms.min.js, fulmo-replay.min.js: the Fulmo recording scripts
+(Fulmo public/js/dist/, built 2026-11-28), vendored unmodified. Served by
+GET {prefix}/heatmap.js|forms.js|replay.js while the feature's enabled switch is on and
+rendered by <x-fulmo::tracker /> as type="text/plain" data-consent="a rec" tags. They are not
+part of the fulmo-assets publish tag. fulmo-replay.min.js bundles rrweb 2.2.2; its licence
+texts are in THIRD_PARTY_LICENSES.md.
+
+heatmap-sha256: 791742e7d7efa9c1d918829ecdd0fb91811f7d4dce6e0045e43e726e0f44f29c
+heatmap-bytes:  5899
+forms-sha256:   be55950a752d5a56a93463937ac8db9d84ebaaa1e4a832e3654a5530ca63e726
+forms-bytes:    6642
+replay-sha256:  a3f8b45e06757b64ccf5151d80753e09307f7ee968181ac58a1210aef9df3291
+replay-bytes:   198028
 
 Replace a file and update this note together; tests/Feature/Tracker/VendoredBundleTest.php
 checks that each file's sha256 and size match the ones recorded here.

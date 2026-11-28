@@ -25,6 +25,13 @@
     track.js loads the module only when FulmoConsent.grantedAtLoad() is true,
     so a grant made on this page starts measuring on the next page view.
 
+    For each recording feature that is on (heatmap, forms, replay: the
+    tracker plus its enabled switch) one inert tag is rendered:
+    <script type="text/plain" data-consent="a rec" src=GET {prefix}/heatmap.js|forms.js|replay.js>.
+    The banner's activateGated() turns it into a live script only while the
+    visitor has granted Analytics and Recordings. No loader code here;
+    nothing is rendered for a feature that is off.
+
     Both shipped files are referenced with ?v= and their content version
     (Fulmo::consentScriptUrl(), Fulmo::performanceScriptUrl()), so a new
     release is fetched at once despite long static-file caching. track.js
@@ -38,6 +45,11 @@
     @if ($fulmo->consentEnabled())
         <script src="{{ $fulmo->consentScriptUrl() }}" defer data-site="{{ $fulmo->site() }}" data-base="{{ $fulmo->consentBase() }}" data-auto @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif></script>
     @endif
+    @foreach (\ThreeOhEight\Fulmo\Recording\Recording::cases() as $fulmoRecording)
+        @if ($fulmo->recordingEnabled($fulmoRecording))
+            <script type="text/plain" data-consent="a rec" src="{{ $fulmo->recordingScriptUrl($fulmoRecording) }}" data-base="{{ $fulmo->trackerBase() }}" data-site="{{ $fulmo->site() }}" @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif></script>
+        @endif
+    @endforeach
     @if ($fulmo->trackerEnabled())
         <script data-fulmo-tracker @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif>
             (function () {

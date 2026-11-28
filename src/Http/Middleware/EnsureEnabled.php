@@ -8,13 +8,15 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 use ThreeOhEight\Fulmo\Fulmo;
+use ThreeOhEight\Fulmo\Recording\Recording;
 
 /**
  * 404 for an endpoint whose side is switched off, so nothing answers that no
  * rendered tag calls. The parameter names the side: `tracker` (the beacon,
  * Fulmo::enabled()), `consent` (the banner's config and consent-log,
- * Fulmo::consentEnabled()) or `any` (the config track.js and the banner
- * share, served while either is on).
+ * Fulmo::consentEnabled()), `any` (the config track.js and the banner
+ * share, served while either is on), or `heatmap`, `forms` and `replay`
+ * (a recording beacon, Fulmo::recordingEnabled()).
  */
 final class EnsureEnabled
 {
@@ -24,6 +26,12 @@ final class EnsureEnabled
 
     public const string ANY = 'any';
 
+    public const string HEATMAP = 'heatmap';
+
+    public const string FORMS = 'forms';
+
+    public const string REPLAY = 'replay';
+
     public function __construct(private readonly Fulmo $fulmo) {}
 
     public function handle(Request $request, Closure $next, string $side = self::TRACKER): Response
@@ -31,6 +39,9 @@ final class EnsureEnabled
         $enabled = match ($side) {
             self::CONSENT => $this->fulmo->consentEnabled(),
             self::ANY => $this->fulmo->enabled() || $this->fulmo->consentEnabled(),
+            self::HEATMAP => $this->fulmo->recordingEnabled(Recording::Heatmap),
+            self::FORMS => $this->fulmo->recordingEnabled(Recording::Forms),
+            self::REPLAY => $this->fulmo->recordingEnabled(Recording::Replay),
             default => $this->fulmo->enabled(),
         };
 

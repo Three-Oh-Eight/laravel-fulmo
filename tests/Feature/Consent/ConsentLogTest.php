@@ -32,6 +32,13 @@ function consentLogOnlyRow(): ConsentOutbox
     return ConsentOutbox::query()->sole();
 }
 
+it('answers a silent refusal with no-store', function () {
+    $response = consentLogPost('not json');
+
+    $response->assertNoContent();
+    expect($response->headers->get('Cache-Control'))->toContain('no-store');
+});
+
 it('stores the reject all proof the bundle sends before any tracker id exists', function () {
     // The exact body fulmo-consent.min.js posts on "reject all" at tier 0:
     // no fulmo_tid in localStorage yet, so tracker_id is null.
@@ -183,6 +190,28 @@ it('forces the marketing flag off under GPC', function () {
         ->and(consentLogOnlyRow()->payload['consent_flags'])->toBe(['a' => 1, 'mk' => 0]);
 });
 
+it('stores the recordings flag as sent while the site offers it', function (array $categories, array $sent, bool $gpc, array $stored) {
+    config(['fulmo-forwarder.consent.categories' => $categories]);
+
+    consentLogPostJson(consentLogBody(['consent_flags' => $sent]), $gpc ? ['Sec-GPC' => '1'] : [])->assertStatus(202);
+
+    expect(consentLogOnlyRow()->payload['consent_flags'])->toBe($stored);
+})->with([
+    'granted' => [['a', 'rec'], ['v' => 3, 'a' => 1, 'rec' => 1], false, ['v' => 3, 'a' => 1, 'rec' => 1]],
+    'refused' => [['a', 'rec'], ['v' => 3, 'a' => 1, 'rec' => 0], false, ['v' => 3, 'a' => 1, 'rec' => 0]],
+    'not offered' => [['a'], ['v' => 3, 'a' => 1, 'rec' => 1], false, ['v' => 3, 'a' => 1, 'rec' => 0]],
+    'without analytics' => [['a', 'rec'], ['v' => 3, 'a' => 0, 'rec' => 1], false, ['v' => 3, 'a' => 0, 'rec' => 0]],
+    'under gpc' => [['a', 'rec'], ['v' => 3, 'a' => 1, 'rec' => 1], true, ['v' => 3, 'a' => 1, 'rec' => 0, 'mk' => 0]],
+]);
+
+it('refuses an invalid recordings flag', function () {
+    config(['fulmo-forwarder.consent.categories' => ['a', 'rec']]);
+
+    consentLogPostJson(consentLogBody(['consent_flags' => ['a' => 1, 'rec' => 2]]))->assertNoContent();
+
+    expect(ConsentOutbox::query()->count())->toBe(0);
+});
+
 it('still refuses an invalid value for a flag the site does not offer', function () {
     consentLogPostJson(consentLogBody(['consent_flags' => ['a' => 1, 'mk' => 2]]))->assertNoContent();
 
@@ -241,7 +270,7 @@ it('refuses a body over 8192 bytes sent without Content-Length', function () {
     $raw = (string) json_encode(consentLogBody(['pad' => str_repeat('x', 8 * 1024)]));
 
     test()->call('POST', '/consent/consent-log?s='.CONSENT_SITE, server: ['CONTENT_TYPE' => 'application/json'], content: $raw)
-        ->assertNoContent();
+        ->assertStatus(413);
 
     expect(ConsentOutbox::query()->count())->toBe(0);
 });
@@ -286,7 +315,6 @@ it('silently refuses an invalid record and stores nothing', function (string $ra
     'policy version a string' => fn (): string => (string) json_encode(consentLogBody(['policy_version' => '2'])),
     'policy version null' => fn (): string => (string) json_encode(consentLogBody(['policy_version' => null])),
     'tc string too long' => fn (): string => (string) json_encode(consentLogBody(['cmp_tc_string' => str_repeat('x', 2001)])),
-    'oversized' => fn (): string => (string) json_encode(consentLogBody(['pad' => str_repeat('x', 8 * 1024)])),
 ]);
 
 it('silently refuses another site', function (string $site) {
@@ -467,4 +495,24 @@ it('ignores the outbox cap in after_response mode', function () {
     app()->instance(ConsentProofTransport::class, new ConsentFakeProofTransport);
 
     consentLogPostJson(consentLogBody())->assertStatus(202);
+});
+
+it('answers 204 and logs only the exception class and code when the record builder throws', function () {
+    $log = Log::spy();
+    // A non-string site makes the builder's (string) cast raise (Array to string conversion).
+    config(['fulmo-forwarder.site' => ['ab12cd34']]);
+
+    consentLogPostJson(consentLogBody())->assertNoContent();
+
+    $log->shouldHaveReceived('warning')->once()->withArgs(function (string $message, array $context): bool {
+        $dump = $message.json_encode($context);
+
+        return array_keys($context) === ['exception', 'code']
+            && is_string($context['exception'])
+            && is_int($context['code'])
+            && ! str_contains($dump, 'ab12cd34')
+            && ! str_contains($dump, 'accept_all')
+            && ! str_contains($dump, CONSENT_VISITOR_IP);
+    });
+    expect(ConsentOutbox::query()->count())->toBe(0);
 });
