@@ -129,11 +129,29 @@ final class TrackerFakeTransport implements EventTransport
     }
 }
 
-/** Records every call on the log facade. */
+/**
+ * Records every call on the log facade. The framework's deprecation notices
+ * (HandleExceptions writes them to the `deprecations` channel, e.g. a Symfony
+ * deprecation inside Illuminate\Http\Response) go to $deprecations, not $calls:
+ * they are not this package logging.
+ */
 final class TrackerLogRecorder
 {
     /** @var list<array{level: string, message: mixed, context: mixed}> */
     public array $calls = [];
+
+    public ?self $deprecations = null;
+
+    public function channel(?string $channel = null): self
+    {
+        if ($channel === 'deprecations') {
+            return $this->deprecations ??= new self;
+        }
+
+        $this->calls[] = ['level' => 'channel', 'message' => $channel, 'context' => []];
+
+        return $this;
+    }
 
     /** @param  array<int, mixed>  $arguments */
     public function __call(string $level, array $arguments): void

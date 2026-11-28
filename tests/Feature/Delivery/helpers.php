@@ -22,6 +22,20 @@ final class DeliveryLogRecorder
     /** @var list<array{level: string, message: mixed, context: mixed}> */
     public array $calls = [];
 
+    /** The framework's deprecation notices (the `deprecations` channel), kept out of $calls. */
+    public ?self $deprecations = null;
+
+    public function channel(?string $channel = null): self
+    {
+        if ($channel === 'deprecations') {
+            return $this->deprecations ??= new self;
+        }
+
+        $this->calls[] = ['level' => 'channel', 'message' => $channel, 'context' => []];
+
+        return $this;
+    }
+
     /**
      * @param  array<int, mixed>  $arguments
      */

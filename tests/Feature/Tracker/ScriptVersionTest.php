@@ -23,9 +23,8 @@ beforeEach(function () {
         'fulmo-forwarder.enabled' => true,
         'fulmo-forwarder.site' => TRACKER_SITE,
         'fulmo-forwarder.script_url' => SCRIPT_VERSION_SCRIPT,
+        'fulmo-forwarder.script_version.enabled' => true,
     ]);
-
-    Http::preventStrayRequests();
 });
 
 /** Resolve the tracker URL, then run the refresh it deferred, as after a response. */
@@ -239,6 +238,25 @@ it('renders the versioned track.js url in the component', function () {
     expect($html)->toMatch('#var scriptUrl = [\'"]https:\\\\?/\\\\?/fulmo\.example\.com\\\\?/js\\\\?/track\.js\?v=abc123def456[\'"];#')
         ->and($html)->not->toContain('fff000');
 });
+
+it('logs nothing when the refresh after a response fails', function (string $failure) {
+    $answer = fn () => match ($failure) {
+        'unreachable' => Http::failedConnection('down'),
+        'server error' => Http::response('', 503),
+        'invalid body' => Http::response(['version' => '../../evil']),
+    };
+    scriptVersionFake($answer(), $answer());
+    app('router')->get('/script-version-page', fn () => Blade::render('<x-fulmo::tracker />'));
+    $log = trackerRecordLog();
+
+    $this->get('/script-version-page')->assertOk();
+    $this->travel(61)->seconds();
+    $this->get('/script-version-page')->assertOk();
+
+    Http::assertSentCount(2);
+    expect($log->calls)->toBe([])
+        ->and(Fulmo::trackerScriptUrl())->toBe(SCRIPT_VERSION_SCRIPT);
+})->with(['unreachable', 'server error', 'invalid body']);
 
 it('refreshes the version after an http response', function () {
     scriptVersionFake(Http::response(['version' => 'abc123def456']));
