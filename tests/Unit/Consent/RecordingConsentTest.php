@@ -7,6 +7,30 @@ use ThreeOhEight\Fulmo\Consent\ConsentCookie;
 use ThreeOhEight\Fulmo\Consent\ConsentFlags;
 use ThreeOhEight\Fulmo\Consent\ConsentGeo;
 
+beforeEach(fn () => config(['fulmo-forwarder.enabled' => true, 'fulmo-forwarder.heatmap.enabled' => true]));
+
+it('offers a listed rec only while at least one recording is switched on', function (array $switches, bool $offered) {
+    config([
+        'fulmo-forwarder.consent.categories' => ['a', 'rec'],
+        'fulmo-forwarder.enabled' => true,
+        'fulmo-forwarder.heatmap.enabled' => false,
+        'fulmo-forwarder.forms.enabled' => false,
+        'fulmo-forwarder.replay.enabled' => false,
+        ...$switches,
+    ]);
+
+    expect(ConsentCategories::isOffered('rec'))->toBe($offered)
+        ->and(ConsentCategories::offered())->toBe($offered ? ['a', 'rec'] : ['a'])
+        ->and(ConsentFlags::flags(new ConsentGeo('NL', null), false, 'v=3&a=1&rec=1')['rec'])->toBe($offered ? 1 : 0)
+        ->and(ConsentFlags::recordingsGranted(new ConsentGeo('NL', null), false, 'v=3&a=1&rec=1'))->toBe($offered);
+})->with([
+    'heatmap on' => [['fulmo-forwarder.heatmap.enabled' => true], true],
+    'forms on' => [['fulmo-forwarder.forms.enabled' => true], true],
+    'replay on' => [['fulmo-forwarder.replay.enabled' => true], true],
+    'all off' => [[], false],
+    'tracker off' => [['fulmo-forwarder.enabled' => false, 'fulmo-forwarder.heatmap.enabled' => true, 'fulmo-forwarder.forms.enabled' => true, 'fulmo-forwarder.replay.enabled' => true], false],
+]);
+
 it('knows rec as a category that is offered only when the site lists it', function () {
     expect(ConsentCategories::ALL)->toContain('rec')
         ->and(ConsentCategories::DEFAULT)->not->toContain('rec')

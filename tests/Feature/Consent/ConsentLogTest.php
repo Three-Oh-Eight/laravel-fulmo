@@ -191,7 +191,7 @@ it('forces the marketing flag off under GPC', function () {
 });
 
 it('stores the recordings flag as sent while the site offers it', function (array $categories, array $sent, bool $gpc, array $stored) {
-    config(['fulmo-forwarder.consent.categories' => $categories]);
+    config(['fulmo-forwarder.consent.categories' => $categories, 'fulmo-forwarder.heatmap.enabled' => true]);
 
     consentLogPostJson(consentLogBody(['consent_flags' => $sent]), $gpc ? ['Sec-GPC' => '1'] : [])->assertStatus(202);
 
@@ -205,7 +205,7 @@ it('stores the recordings flag as sent while the site offers it', function (arra
 ]);
 
 it('refuses an invalid recordings flag', function () {
-    config(['fulmo-forwarder.consent.categories' => ['a', 'rec']]);
+    config(['fulmo-forwarder.consent.categories' => ['a', 'rec'], 'fulmo-forwarder.heatmap.enabled' => true]);
 
     consentLogPostJson(consentLogBody(['consent_flags' => ['a' => 1, 'rec' => 2]]))->assertNoContent();
 

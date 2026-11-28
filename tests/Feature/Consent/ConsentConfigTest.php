@@ -238,7 +238,7 @@ it('opens each recording gate only with its switch on and recordings granted', f
 
     consentConfigGet(['CF-IPCountry' => 'NL'])
         ->assertOk()
-        ->assertJsonPath('categories', ['a', 'rec'])
+        ->assertJsonPath('categories', ['a'])
         ->assertJsonPath('collect.heatmap', false)
         ->assertJsonPath('collect.forms', false)
         ->assertJsonPath('collect.replay', false);
@@ -246,6 +246,7 @@ it('opens each recording gate only with its switch on and recordings granted', f
     config(['fulmo-forwarder.heatmap.enabled' => true, 'fulmo-forwarder.replay.enabled' => true]);
 
     consentConfigGet(['CF-IPCountry' => 'NL'])
+        ->assertJsonPath('categories', ['a', 'rec'])
         ->assertJsonPath('collect.heatmap', true)
         ->assertJsonPath('collect.forms', false)
         ->assertJsonPath('collect.replay', true)
@@ -255,6 +256,16 @@ it('opens each recording gate only with its switch on and recordings granted', f
         ->assertJsonPath('collect.heatmap', false)
         ->assertJsonPath('collect.replay', false);
 });
+
+it('offers a listed rec in the banner only while a recording can happen', function (array $switches, array $categories) {
+    config(['fulmo-forwarder.consent.categories' => ['a', 'rec'], ...$switches]);
+
+    consentConfigGet(['CF-IPCountry' => 'NL'])->assertOk()->assertJsonPath('categories', $categories);
+})->with([
+    'forms on' => [['fulmo-forwarder.forms.enabled' => true], ['a', 'rec']],
+    'all recordings off' => [[], ['a']],
+    'tracker off' => [['fulmo-forwarder.enabled' => false, 'fulmo-forwarder.heatmap.enabled' => true, 'fulmo-forwarder.forms.enabled' => true, 'fulmo-forwarder.replay.enabled' => true], ['a']],
+]);
 
 it('keeps the recording gates shut without an explicit rec choice, also where defaults are on', function (string $country, string $cookie) {
     config([

@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace ThreeOhEight\Fulmo\Consent;
 
+use ThreeOhEight\Fulmo\Fulmo;
+use ThreeOhEight\Fulmo\Recording\Recording;
+
 /**
  * The optional consent categories, and the ones this site offers
  * (fulmo-forwarder.consent.categories), the way fulmo-edge
  * `DomainConfig::offered_categories` reads a site's list: canonical order,
  * unknown ids and duplicates ignored, a missing or non-array value meaning
  * everything but marketing and recordings (`rec`: heatmaps, form analytics
- * and session replay), which are offered only when the site lists them.
+ * and session replay), which are offered only when the site lists them;
+ * `rec` also needs at least one recording switched on.
  * `core` is implied and never listed.
  *
  * fulmo-forwarder.consent.never_offered names categories this site never
@@ -39,8 +43,28 @@ final class ConsentCategories
 
         return array_values(array_filter(
             self::ALL,
-            static fn (string $id): bool => in_array($id, $configured, true) && ! in_array($id, $never, true),
+            static fn (string $id): bool => in_array($id, $configured, true)
+                && ! in_array($id, $never, true)
+                && ($id !== 'rec' || self::anyRecordingEnabled()),
         ));
+    }
+
+    /**
+     * Whether at least one recording can happen (Fulmo::recordingEnabled(),
+     * which includes the tracker switch): `rec` is offered only then, so no
+     * visitor is asked to consent to recordings that are all switched off.
+     */
+    private static function anyRecordingEnabled(): bool
+    {
+        $fulmo = app(Fulmo::class);
+
+        foreach (Recording::cases() as $recording) {
+            if ($fulmo->recordingEnabled($recording)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function isOffered(string $id): bool
