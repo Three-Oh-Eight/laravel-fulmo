@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-28
+
+### Added
+
+- `transport.recording_timeout` (default `15` seconds, read with a code default so a published config needs no change): the request timeout for recordings. Events and proofs keep `transport.timeout`.
+- Recordings have their own circuit breaker per kind (`hm`, `fa`, `sr`), so a failing recording no longer pauses page views and consent proofs.
+- The bundled `fulmo-replay.min.js` packs large events (`@rrweb/packer`, `fflate`), sends the first snapshot by `fetch`, stops recording for the page on a 413 and retries once on a 429, a 5xx or a network error.
+
+### Changed
+
+- Replay events may be packed strings (replay only). A string event on a heatmap or form analytics body is still dropped.
+- `POST {prefix}/sr` answers 413 instead of 204 when a recording exceeds Fulmo's body cap. The consent check runs first, so a refused consent is still a silent 204.
+- Defaults `limits.replay_per_ip` 240 (was 30) and `limits.replay_global` 900 (was 600).
+- In `sync` dispatch mode a failed delivery is logged once a minute instead of being released to the queue.
+- The oversize warning is throttled.
+
+### Upgrade
+
+- Apps with a published config keep their old limits (30 and 600) until they change `limits.replay_per_ip` and `limits.replay_global`. Add `transport.recording_timeout` to a published config to change the 15 seconds.
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
