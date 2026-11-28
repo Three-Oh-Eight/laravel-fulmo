@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ThreeOhEight\Fulmo\Jobs\Concerns;
 
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use ThreeOhEight\Fulmo\Transport\TransportResult;
@@ -109,6 +110,16 @@ trait RetriesTransportResult
 
         if ($attempt >= $this->tries) {
             Log::warning("Fulmo {$subject} dropped after retries.", ['status' => $status, 'webhook_id' => $this->deliveryId]);
+
+            return;
+        }
+
+        // A sync job has nowhere to be released to; say so, at most once a minute.
+        // dispatch.mode sync calls handle() directly, so there is no job at all.
+        if ($this->job === null || $this->job instanceof SyncJob) {
+            if (Cache::add('fulmo-forwarder:sync-retry-logged', true, 60)) {
+                Log::warning("Fulmo {$subject} not delivered on the sync connection, not retried.", ['status' => $status, 'webhook_id' => $this->deliveryId]);
+            }
 
             return;
         }

@@ -356,7 +356,7 @@ class Fulmo
             $key = $recording->configKey();
             [$perIp, $global] = match ($recording) {
                 Recording::Heatmap, Recording::Forms => [60, 1200],
-                Recording::Replay => [30, 600],
+                Recording::Replay => [240, 900],
             };
 
             RateLimiter::for($name, static fn (Request $request): array => [

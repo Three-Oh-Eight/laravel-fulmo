@@ -7,6 +7,7 @@ namespace ThreeOhEight\Fulmo\Http\Controllers;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use ThreeOhEight\Fulmo\Consent\ConsentCookie;
@@ -30,13 +31,17 @@ use Throwable;
  * dispatch.mode applies as for the page-view beacon (TrackerController).
  *
  * The answer is silent: 204 for every beacon, kept, refused for consent,
- * malformed, oversized or failing to forward. 404 while the feature is off
+ * malformed or failing to forward. 404 while the feature is off
  * (EnsureEnabled), 413 when Content-Length already declares more than its
- * max_body_bytes (GuardFulmoBodySize, RejectOversizedBody), 429 from its
- * own limiter.
+ * max_body_bytes (GuardFulmoBodySize, RejectOversizedBody) or, after the
+ * consent check, when the envelope would exceed Fulmo's body cap for the
+ * feature, 429 from its own limiter.
  */
 final class RecordingController
 {
+    /** Limits the over-cap warning to one a minute. */
+    public const string OVERSIZED_LOGGED_KEY = 'fulmo-forwarder:recording-oversized-logged';
+
     public function __invoke(Request $request, RecordingEnvelopeBuilder $builder, Container $container, Fulmo $fulmo): Response
     {
         $name = $request->route('recording');
@@ -66,9 +71,17 @@ final class RecordingController
         try {
             $envelope = $builder->build($recording, $request, $body);
 
-            if ($envelope !== null && $this->fitsFulmo($recording, $envelope)) {
-                $this->forward($container, $recording, $envelope, (string) Str::uuid());
+            if ($envelope === null) {
+                return response()->noContent();
             }
+
+            // Only reached once consent passed above, so a 413 says nothing
+            // about the visitor's consent state: replay.js stops on it.
+            if (! $this->fitsFulmo($recording, $envelope)) {
+                return response()->noContent(413);
+            }
+
+            $this->forward($container, $recording, $envelope, (string) Str::uuid());
         } catch (Throwable $e) {
             // Class and code only: a message can carry the page content.
             Log::error('Fulmo recording beacon could not be forwarded.', [
@@ -110,11 +123,14 @@ final class RecordingController
             return true;
         }
 
-        // Class and code only: never the payload.
-        Log::warning('Fulmo recording beacon dropped: over Fulmo body cap.', [
-            'exception' => self::class,
-            'code' => 413,
-        ]);
+        // Class and code only: never the payload. At most once a minute: any
+        // visitor who sets their own consent cookie can reach this.
+        if (Cache::add(self::OVERSIZED_LOGGED_KEY, true, 60)) {
+            Log::warning('Fulmo recording beacon dropped: over Fulmo body cap.', [
+                'exception' => self::class,
+                'code' => 413,
+            ]);
+        }
 
         return false;
     }

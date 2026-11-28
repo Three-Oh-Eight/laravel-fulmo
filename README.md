@@ -155,6 +155,7 @@ Requests per minute.
 | `secret` | `env('FULMO_CONSENT_SECRET', '')` | HMAC key shared with Fulmo. |
 | `timeout` | `3` | Request timeout in seconds. |
 | `connect_timeout` | `2` | Connect timeout in seconds. |
+| `recording_timeout` | `15` | Request timeout in seconds for recordings (heatmaps, forms, replay). |
 | `circuit_breaker_seconds` | `60` | Sending pauses this long after a connection failure. |
 
 A plain `http://` URL is refused outside the `local` and `testing` environments, because the bodies carry visitor data and the signature would be readable on the wire.
@@ -375,7 +376,7 @@ Delivery of events (`ForwardEvent`):
 - 400, 401, 403, 413, 422 and 3xx answers are final and only logged. 401 and 403 are logged as an error at most once a day, because they mean the source configuration is wrong.
 - Consent proofs sent with `after_response` get one attempt. Outbox proofs follow the backoff described under [Scheduler](#scheduler).
 
-Circuit breaker: a connection failure sets a cache flag for `transport.circuit_breaker_seconds`. While it is set nothing is sent, so an unreachable Fulmo does not cost one timeout per item. Timeouts are `transport.timeout` (3 s) and `transport.connect_timeout` (2 s).
+Circuit breaker: a connection failure sets a cache flag for `transport.circuit_breaker_seconds`. While it is set nothing is sent, so an unreachable Fulmo does not cost one timeout per item. Recordings have their own breaker per kind (`hm`, `fa`, `sr`), so a failing recording does not pause events. Timeouts are `transport.timeout` (3 s), `transport.recording_timeout` (15 s, recordings only) and `transport.connect_timeout` (2 s). In `sync` dispatch mode a failed delivery is logged (at most once a minute) instead of released.
 
 ## Performance monitoring
 
@@ -473,8 +474,10 @@ Each switch needs the tracker on (`enabled`). Turn one on only after your privac
 | `replay.max_body_bytes` | `1000000` | Same, for a replay chunk. |
 | `limits.heatmap_per_ip`, `limits.forms_per_ip` | `60` | Requests per minute per address. |
 | `limits.heatmap_global`, `limits.forms_global` | `1200` | Requests per minute from all visitors together. |
-| `limits.replay_per_ip` | `30` | Requests per minute per address. |
-| `limits.replay_global` | `600` | Requests per minute from all visitors together. |
+| `limits.replay_per_ip` | `240` | Requests per minute per address. |
+| `limits.replay_global` | `900` | Requests per minute from all visitors together. |
+
+A published config keeps the limits it was published with; change them there. A replay chunk above Fulmo's body cap answers 413 (after the consent check), not 204. Replay events may be packed strings; heatmap and form analytics events must be objects.
 
 The limits are also enforced by `routes.global_body_guard` before the body is parsed (see `routes`).
 

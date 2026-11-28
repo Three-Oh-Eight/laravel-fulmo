@@ -6,6 +6,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use ThreeOhEight\Fulmo\Recording\Recording;
 use ThreeOhEight\Fulmo\Transport\HttpTransport;
 use ThreeOhEight\Fulmo\Transport\TransportResult;
 
@@ -180,6 +181,32 @@ it('keeps the circuit open for 60 seconds and sends again after that', function 
     $down = false;
 
     expect($transport->send(transportEvent(), 'id')->isDelivered())->toBeTrue();
+});
+
+it('opens only the recording\'s own circuit on a recording connection failure', function () {
+    Http::fake(fn () => throw new ConnectionException('refused'));
+    $transport = new HttpTransport;
+
+    $result = $transport->sendRecording(Recording::Forms, ['endpoint' => '/fa'], 'id');
+
+    expect($result->isUnreachable())->toBeTrue()
+        ->and(Cache::has(HttpTransport::CIRCUIT_KEY))->toBeFalse()
+        ->and($transport->tripped())->toBeFalse()
+        ->and(Cache::has('fulmo-forwarder:circuit-open:fa'))->toBeTrue();
+
+    Cache::forget('fulmo-forwarder:circuit-open:fa');
+});
+
+it('keeps recordings flowing while the events circuit is open', function () {
+    Http::fake(['*' => Http::response('', 200)]);
+    Cache::put(HttpTransport::CIRCUIT_KEY, true, 60);
+
+    $result = (new HttpTransport)->sendRecording(Recording::Replay, ['endpoint' => '/sr'], 'id');
+
+    expect($result->isDelivered())->toBeTrue()
+        ->and(Cache::has(HttpTransport::CIRCUIT_KEY))->toBeTrue();
+
+    Http::assertSentCount(1);
 });
 
 it('does not open the circuit on an HTTP error status', function () {

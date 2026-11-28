@@ -18,7 +18,8 @@ use ThreeOhEight\Fulmo\Recording\Recording;
  * The browser input is validated and whitelisted first: heatmap and forms
  * carry `events` (a list of 1 to 100 objects); a replay chunk carries
  * `session_id` (`sr_{a-z0-9}_{a-z0-9}`), `chunk_index` (0 to 99999),
- * `is_start`, `is_end`, `events` (1 to 100 objects) and `meta` (`viewport`
+ * `is_start`, `is_end`, `events` (1 to 100 objects or non-empty strings,
+ * the latter rrweb events packed by @rrweb/packer) and `meta` (`viewport`
  * {w, h}, `path`, `user_agent_hash`, `tid`, each dropped when malformed).
  * Anything else in the body is dropped. The inner events are passed as they
  * are: Fulmo checks them.
@@ -96,7 +97,7 @@ final class RecordingEnvelopeBuilder
      * Heatmap and forms: the `events` list only.
      *
      * @param  array<array-key, mixed>  $payload
-     * @return array{events: list<array<string, mixed>>}|null
+     * @return array{events: list<array<string, mixed>|non-empty-string>}|null
      */
     private function events(array $payload): ?array
     {
@@ -117,7 +118,7 @@ final class RecordingEnvelopeBuilder
         $chunkIndex = $payload['chunk_index'] ?? null;
         $isStart = $payload['is_start'] ?? false;
         $isEnd = $payload['is_end'] ?? false;
-        $events = $this->eventList($payload['events'] ?? null);
+        $events = $this->eventList($payload['events'] ?? null, packed: true);
 
         if (! is_string($sessionId) || preg_match(self::SESSION_ID_PATTERN, $sessionId) !== 1
             || ! is_int($chunkIndex) || $chunkIndex < 0 || $chunkIndex > self::MAX_CHUNK_INDEX
@@ -143,23 +144,30 @@ final class RecordingEnvelopeBuilder
     }
 
     /**
-     * A list of 1 to MAX_EVENTS JSON objects, else null.
+     * A list of 1 to MAX_EVENTS JSON objects, else null. With $packed a
+     * non-empty string is an event too: replay.js sends large rrweb events
+     * compressed with @rrweb/packer, which Fulmo's sessions webhook stores and
+     * its player unpacks. Heatmap and forms events are always objects.
      *
-     * @return list<array<string, mixed>>|null
+     * @return list<array<string, mixed>|non-empty-string>|null
      */
-    private function eventList(mixed $events): ?array
+    private function eventList(mixed $events, bool $packed = false): ?array
     {
         if (! is_array($events) || $events === [] || ! array_is_list($events) || count($events) > self::MAX_EVENTS) {
             return null;
         }
 
         foreach ($events as $event) {
+            if ($packed && is_string($event) && $event !== '') {
+                continue;
+            }
+
             if (! is_array($event) || $event === [] || array_is_list($event)) {
                 return null;
             }
         }
 
-        /** @var list<array<string, mixed>> $events */
+        /** @var non-empty-list<non-empty-array<string, mixed>|non-empty-string> $events */
         return $events;
     }
 

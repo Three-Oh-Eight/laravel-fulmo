@@ -104,9 +104,9 @@ return [
 
         'forms_global' => 1200,
 
-        'replay_per_ip' => 30,
+        'replay_per_ip' => 240,
 
-        'replay_global' => 600,
+        'replay_global' => 900,
     ],
 
     /*
@@ -134,6 +134,10 @@ return [
         'secret' => (string) env('FULMO_CONSENT_SECRET', ''),
 
         'timeout' => 3,
+
+        // Seconds for a recording post (heatmap, forms, replay); a replay
+        // snapshot chunk is far larger than a page view.
+        'recording_timeout' => 15,
 
         'connect_timeout' => 2,
 

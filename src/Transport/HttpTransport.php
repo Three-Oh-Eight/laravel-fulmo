@@ -63,7 +63,13 @@ final class HttpTransport implements ConsentProofTransport, EventTransport, Reco
      */
     public function sendRecording(Recording $recording, array $envelope, string $deliveryId): TransportResult
     {
-        return $this->post($recording->webhookPath(), self::recordingBody($envelope), $deliveryId);
+        return $this->post(
+            $recording->webhookPath(),
+            self::recordingBody($envelope),
+            $deliveryId,
+            (int) config('fulmo-forwarder.transport.recording_timeout', 15),
+            $recording->circuitKey(),
+        );
     }
 
     /**
@@ -112,7 +118,11 @@ final class HttpTransport implements ConsentProofTransport, EventTransport, Reco
         return Cache::has(self::CIRCUIT_KEY);
     }
 
-    private function post(string $path, string $body, string $deliveryId): TransportResult
+    /**
+     * @param  ?int  $timeout  seconds; null reads transport.timeout
+     * @param  string  $circuitKey  the breaker flag this delivery checks and opens
+     */
+    private function post(string $path, string $body, string $deliveryId, ?int $timeout = null, string $circuitKey = self::CIRCUIT_KEY): TransportResult
     {
         if (! $this->configured()) {
             return TransportResult::skipped(TransportResult::SKIPPED_NOT_CONFIGURED);
@@ -122,19 +132,19 @@ final class HttpTransport implements ConsentProofTransport, EventTransport, Reco
             return TransportResult::skipped(TransportResult::SKIPPED_INSECURE);
         }
 
-        if ($this->tripped()) {
+        if (Cache::has($circuitKey)) {
             return TransportResult::skipped(TransportResult::SKIPPED_CIRCUIT_OPEN);
         }
 
         try {
-            $response = Http::timeout(max(1, (int) config('fulmo-forwarder.transport.timeout', 3)))
+            $response = Http::timeout(max(1, $timeout ?? (int) config('fulmo-forwarder.transport.timeout', 3)))
                 ->connectTimeout(max(1, (int) config('fulmo-forwarder.transport.connect_timeout', 2)))
                 ->withoutRedirecting()
                 ->withHeaders(WebhookSigner::fromConfig()->headers($body, $deliveryId))
                 ->withBody($body, 'application/json')
                 ->post($this->url().$path);
         } catch (ConnectionException $e) {
-            Cache::put(self::CIRCUIT_KEY, true, max(1, (int) config('fulmo-forwarder.transport.circuit_breaker_seconds', 60)));
+            Cache::put($circuitKey, true, max(1, (int) config('fulmo-forwarder.transport.circuit_breaker_seconds', 60)));
 
             return TransportResult::unreachable(Str::limit($e->getMessage(), 250, ''));
         }

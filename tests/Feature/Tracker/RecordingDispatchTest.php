@@ -28,7 +28,7 @@ it('queues nothing when the wire body would exceed Fulmo\'s cap', function () {
     $raw = '{"events":[{"type":"click","v":['.implode(',', array_fill(0, 16_000, '1e9')).']}]}';
     expect(strlen($raw))->toBeLessThan(Recording::Heatmap->defaultMaxBodyBytes());
 
-    recordingPost('hm', $raw)->assertNoContent();
+    recordingPost('hm', $raw)->assertStatus(413);
 
     Queue::assertNothingPushed();
 });

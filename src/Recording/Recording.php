@@ -57,6 +57,12 @@ enum Recording: string
         };
     }
 
+    /** The circuit breaker flag of this feature, apart from the one for events and proofs. */
+    public function circuitKey(): string
+    {
+        return 'fulmo-forwarder:circuit-open:'.$this->value;
+    }
+
     /** The rate limiter name of the beacon route. */
     public function limiter(): string
     {

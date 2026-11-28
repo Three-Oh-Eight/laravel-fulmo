@@ -7,6 +7,7 @@ use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,11 @@ require_once __DIR__.'/helpers.php';
 beforeEach(function () {
     deliveryConfigure();
     Cache::forget(HttpTransport::CIRCUIT_KEY);
+
+    foreach (Recording::cases() as $recording) {
+        Cache::forget($recording->circuitKey());
+    }
+
     Cache::forget(ForwardRecording::AUTH_REFUSED_KEY);
     Cache::forget(ForwardEvent::AUTH_REFUSED_KEY);
 });
@@ -236,16 +242,88 @@ it('posts signed {"events":[E]} to the feature webhook with a stable delivery id
     'replay' => [Recording::Replay, '/webhook/sessions'],
 ]);
 
-it('shares the circuit breaker with tracker events', function () {
-    Http::fake(fn () => throw new ConnectionException('down'));
+it('keeps the circuit breaker of recordings apart from tracker events and from each other', function () {
+    $down = true;
+    Http::fake(function () use (&$down) {
+        if ($down) {
+            throw new ConnectionException('down');
+        }
 
-    expect((new HttpTransport)->send(deliveryEvent(), 'e')->isUnreachable())->toBeTrue();
+        return Http::response('', 200);
+    });
 
-    Http::fake();
-    $result = (new HttpTransport)->sendRecording(Recording::Heatmap, recordingEnvelope(), 'r');
+    expect((new HttpTransport)->sendRecording(Recording::Replay, recordingEnvelope(), 'r')->isUnreachable())->toBeTrue()
+        ->and(Cache::has(HttpTransport::CIRCUIT_KEY))->toBeFalse()
+        ->and(Cache::has(Recording::Replay->circuitKey()))->toBeTrue()
+        ->and(Cache::has(Recording::Heatmap->circuitKey()))->toBeFalse();
 
-    expect($result->skipped)->toBe(TransportResult::SKIPPED_CIRCUIT_OPEN);
-    Http::assertNothingSent();
+    $down = false;
+
+    expect((new HttpTransport)->send(deliveryEvent(), 'e')->isDelivered())->toBeTrue()
+        ->and((new HttpTransport)->sendRecording(Recording::Heatmap, recordingEnvelope(), 'h')->isDelivered())->toBeTrue()
+        ->and((new HttpTransport)->sendRecording(Recording::Replay, recordingEnvelope(), 'r2')->skipped)->toBe(TransportResult::SKIPPED_CIRCUIT_OPEN);
+
+    Cache::forget(Recording::Replay->circuitKey());
+});
+
+it('keys the breaker per recording kind', function () {
+    expect(Recording::Heatmap->circuitKey())->toBe('fulmo-forwarder:circuit-open:hm')
+        ->and(Recording::Forms->circuitKey())->toBe('fulmo-forwarder:circuit-open:fa')
+        ->and(Recording::Replay->circuitKey())->toBe('fulmo-forwarder:circuit-open:sr');
+});
+
+it('posts recordings with a 15 second timeout, events with the transport timeout', function () {
+    $timeouts = [];
+    Http::fake(function ($request, array $options) use (&$timeouts) {
+        $timeouts[] = $options['timeout'];
+
+        return Http::response('', 200);
+    });
+
+    (new HttpTransport)->sendRecording(Recording::Replay, recordingEnvelope(), 'r');
+    (new HttpTransport)->send(deliveryEvent(), 'e');
+
+    expect($timeouts[0])->toEqual(15)
+        ->and($timeouts[1])->toEqual(3);
+
+    config(['fulmo-forwarder.transport.recording_timeout' => 20]);
+    (new HttpTransport)->sendRecording(Recording::Replay, recordingEnvelope(), 'r');
+
+    expect($timeouts[2])->toEqual(20);
+});
+
+it('defaults the timeout to 15 seconds when an older published config lacks the key', function () {
+    config(['fulmo-forwarder.transport' => collect(config('fulmo-forwarder.transport'))->except('recording_timeout')->all()]);
+    $timeout = null;
+    Http::fake(function ($request, array $options) use (&$timeout) {
+        $timeout = $options['timeout'];
+
+        return Http::response('', 200);
+    });
+
+    (new HttpTransport)->sendRecording(Recording::Heatmap, recordingEnvelope(), 'r');
+
+    expect($timeout)->toEqual(15);
+});
+
+it('does not release a sync job on a 503 and logs a throttled warning', function () {
+    $log = deliveryRecordLog();
+    Cache::forget('fulmo-forwarder:sync-retry-logged');
+    $job = new ForwardRecording(Recording::Replay, recordingEnvelope(), 'sync-1');
+    $job->setJob($sync = new SyncJob(app(), '{}', 'sync', 'default'));
+
+    $job->handle(recordingFakeTransport(fn () => TransportResult::response(503)));
+    $job->handle(recordingFakeTransport(fn () => TransportResult::response(503)));
+
+    expect($sync->isReleased())->toBeFalse()
+        ->and($log->level('warning'))->toHaveCount(1)
+        ->and($log->level('warning')[0]['context'])->toBe(['status' => 503, 'webhook_id' => 'sync-1'])
+        ->and($log->dump())->not->toContain('private-page-content');
+
+    $this->travel(61)->seconds();
+    $job->handle(recordingFakeTransport(fn () => TransportResult::response(503)));
+
+    expect($log->level('warning'))->toHaveCount(2);
 });
 
 it('releases a 429 after at least two minutes, longer when Retry-After asks', function () {

@@ -17,15 +17,15 @@ fulmo-heatmap.min.js, fulmo-forms.min.js, fulmo-replay.min.js: the Fulmo recordi
 (Fulmo public/js/dist/, built 2026-11-28), vendored unmodified. Served by
 GET {prefix}/heatmap.js|forms.js|replay.js while the feature's enabled switch is on and
 rendered by <x-fulmo::tracker /> as type="text/plain" data-consent="a rec" tags. They are not
-part of the fulmo-assets publish tag. fulmo-replay.min.js bundles rrweb 2.2.2; its licence
-texts are in THIRD_PARTY_LICENSES.md.
+part of the fulmo-assets publish tag. fulmo-replay.min.js bundles rrweb 2.2.2, @rrweb/packer 2.2.2 and
+fflate 0.4.9; their licence texts are in THIRD_PARTY_LICENSES.md.
 
 heatmap-sha256: 791742e7d7efa9c1d918829ecdd0fb91811f7d4dce6e0045e43e726e0f44f29c
 heatmap-bytes:  5899
 forms-sha256:   be55950a752d5a56a93463937ac8db9d84ebaaa1e4a832e3654a5530ca63e726
 forms-bytes:    6642
-replay-sha256:  a3f8b45e06757b64ccf5151d80753e09307f7ee968181ac58a1210aef9df3291
-replay-bytes:   198028
+replay-sha256:  6972baf852e036d8cf69e72bb0878e982bcdf461339d3209fa7d41f96f298fcb
+replay-bytes:   206943
 
 Replace a file and update this note together; tests/Feature/Tracker/VendoredBundleTest.php
 checks that each file's sha256 and size match the ones recorded here.
