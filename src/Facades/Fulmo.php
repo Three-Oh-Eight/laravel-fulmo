@@ -12,6 +12,10 @@ use Illuminate\Support\Facades\Facade;
  * @method static string site()
  * @method static string scriptUrl()
  * @method static bool trackerEnabled() enabled() plus a site and a script URL; renders the loader, decides cspSources().
+ * @method static bool performanceEnabled()
+ * @method static string|null performanceScriptUrl() GET {prefix}/perf.js with ?v= (the module's content version), null while off.
+ * @method static string consentScriptUrl() The published consent bundle's URL with ?v= (its content version) when the file exists.
+ * @method static string|null assetVersion(string $path) First 12 hex characters of the file's sha256, null when missing.
  * @method static string trackerBase()
  * @method static string consentBase()
  * @method static void routes()

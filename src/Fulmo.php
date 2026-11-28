@@ -32,6 +32,23 @@ class Fulmo
     /** Config requests per minute per address; the banner and track.js fetch it once per page at most. */
     public const int CONSENT_CONFIG_PER_MINUTE = 120;
 
+    /** Where the fulmo-assets tag publishes the consent bundle, relative to the public path and the site root. */
+    public const string CONSENT_SCRIPT_PATH = 'vendor/fulmo/fulmo-consent.min.js';
+
+    /** The query parameter that carries a shipped file's content version. */
+    public const string VERSION_QUERY = 'v';
+
+    /** Hex characters of the sha256 content hash kept as the version. */
+    public const int VERSION_LENGTH = 12;
+
+    /**
+     * Content versions by absolute path, memoized for the life of this
+     * (singleton) instance, so one process hashes each file once.
+     *
+     * @var array<string, string>
+     */
+    private array $assetVersions = [];
+
     public function __construct(private readonly Container $app) {}
 
     /**
@@ -83,11 +100,57 @@ class Fulmo
     /**
      * track.js's data-perf: the same-origin path of GET {prefix}/perf.js
      * while the tracker and performance monitoring are on, else null (no
-     * attribute, so track.js never loads the module).
+     * attribute, so track.js never loads the module). It carries the
+     * vendored module's content version (?v=), so a new release is fetched
+     * at once by CDNs and browsers.
      */
     public function performanceScriptUrl(): ?string
     {
-        return $this->enabled() && $this->performanceEnabled() ? $this->trackerBase().'/perf.js' : null;
+        if (! $this->enabled() || ! $this->performanceEnabled()) {
+            return null;
+        }
+
+        return $this->versionedUrl($this->trackerBase().'/perf.js', PerformanceScriptController::FILE);
+    }
+
+    /**
+     * The consent bundle's src: /vendor/fulmo/fulmo-consent.min.js with the
+     * content version (?v=) of the copy published in the public path, the
+     * file the web server really serves, so the URL changes on every
+     * republish with new content. Without a published copy the URL carries
+     * no version.
+     */
+    public function consentScriptUrl(): string
+    {
+        return $this->versionedUrl('/'.self::CONSENT_SCRIPT_PATH, public_path(self::CONSENT_SCRIPT_PATH));
+    }
+
+    /**
+     * A file's content version: the first VERSION_LENGTH hex characters of
+     * its sha256, memoized per process. Null when the file is missing or
+     * unreadable; a miss is not memoized, so a later publish is picked up.
+     */
+    public function assetVersion(string $path): ?string
+    {
+        if (isset($this->assetVersions[$path])) {
+            return $this->assetVersions[$path];
+        }
+
+        $hash = is_file($path) && is_readable($path) ? hash_file('sha256', $path) : false;
+
+        if ($hash === false) {
+            return null;
+        }
+
+        return $this->assetVersions[$path] = substr($hash, 0, self::VERSION_LENGTH);
+    }
+
+    /** The URL with ?v={assetVersion($path)}, or the bare URL when the file has no version. */
+    private function versionedUrl(string $url, string $path): string
+    {
+        $version = $this->assetVersion($path);
+
+        return $version === null ? $url : $url.'?'.self::VERSION_QUERY.'='.$version;
     }
 
     /** track.js's data-base: the same-origin path its config and beacons use. */

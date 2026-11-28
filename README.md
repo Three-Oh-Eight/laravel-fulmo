@@ -238,7 +238,17 @@ Place the component in the `<head>` of every visitor layout:
 <x-fulmo::tracker />
 ```
 
-It renders the consent bundle tag (`/vendor/fulmo/fulmo-consent.min.js`) and an inline loader that injects `track.js` only after the visitor grants the Analytics category. The bundle tag renders while `consent.enabled` is true, whether the tracker is on or not; the loader renders while `enabled` is true and a site and script URL are set, and without the bundle it never injects `track.js`. With both switches off nothing renders. Both script tags carry the nonce when one is configured.
+It renders the consent bundle tag (`/vendor/fulmo/fulmo-consent.min.js?v={version}`, from `Fulmo::consentScriptUrl()`) and an inline loader that injects `track.js` only after the visitor grants the Analytics category. The bundle tag renders while `consent.enabled` is true, whether the tracker is on or not; the loader renders while `enabled` is true and a site and script URL are set, and without the bundle it never injects `track.js`. With both switches off nothing renders. Both script tags carry the nonce when one is configured.
+
+### Versioned asset URLs
+
+Every URL the package emits for a file it ships carries `?v=` and a content version: the first 12 hex characters of the file's sha256. A new release therefore gets a new URL, and CDNs and browsers that cache static files for a year fetch it at once; no manual purge is needed.
+
+- The consent bundle (`Fulmo::consentScriptUrl()`) is versioned by the copy published in your public path, the file your web server really serves. Republish after an upgrade (`php artisan vendor:publish --tag=fulmo-assets --force`) and the URL follows; while nothing is published the URL has no `?v=`.
+- The performance module (`Fulmo::performanceScriptUrl()`, the `data-perf` value) is versioned by the vendored `public/fulmo-perf.min.js`.
+- The external `track.js` URL (`script_url`) is used as configured.
+
+Each file is hashed once per process (`Fulmo::assetVersion($path)`). Under Octane or another long-running worker, restart the workers after republishing, as on any deploy.
 
 ### CSP nonce
 
@@ -356,7 +366,7 @@ FULMO_PERFORMANCE_ENABLED=true
 
 Turn it on after you have updated your privacy statement. The switch is `performance.enabled` (`FULMO_PERFORMANCE_ENABLED`, default `false`). Both config routes, `GET {prefix}/config` (read by track.js) and `GET {consent_prefix}/config` (read by the banner), are answered by the same controller and report `collect.perf`: `true` only while the switch is on and the visitor's consent grants the Analytics category, `false` otherwise.
 
-**Performance module.** Fulmo's measuring code is a separate file, `public/fulmo-perf.min.js` (vendored unmodified, recorded in `public/VERSION`). The package serves it on `GET {prefix}/perf.js` (route name `fulmo.perf`, `Cache-Control: public, max-age=3600`, no cookie). The route answers 404 while the switch or the tracker (`enabled`) is off. While the switch is on, `<x-fulmo::tracker />` sets `data-perf="/{prefix}/perf.js"` on the track.js tag its loader injects; with the switch off the output is unchanged and track.js never requests the module. track.js loads it only at consent tier 1 or higher, with `collect.perf` true, for a visitor that is not a bot, and only when the Analytics grant was already stored before the page started loading (`FulmoConsent.grantedAtLoad()`): on the page where the visitor gives consent nothing is measured; measuring starts on the next page view. The module is same-origin and gets the loader's nonce, so a CSP needs no extra source for it. It writes no cookie, localStorage or sessionStorage.
+**Performance module.** Fulmo's measuring code is a separate file, `public/fulmo-perf.min.js` (vendored unmodified, recorded in `public/VERSION`). The package serves it on `GET {prefix}/perf.js` (route name `fulmo.perf`, no cookie). Requested with `?v=` equal to the module's content version, it answers `Cache-Control: public, max-age=31536000, immutable`; without the query or with another version, `public, max-age=300`, so a CDN never keeps this content under a URL that names other content. The route answers 404 while the switch or the tracker (`enabled`) is off. While the switch is on, `<x-fulmo::tracker />` sets `data-perf="/{prefix}/perf.js?v={version}"` on the track.js tag its loader injects; with the switch off the output is unchanged and track.js never requests the module. track.js loads it only at consent tier 1 or higher, with `collect.perf` true, for a visitor that is not a bot, and only when the Analytics grant was already stored before the page started loading (`FulmoConsent.grantedAtLoad()`): on the page where the visitor gives consent nothing is measured; measuring starts on the next page view. The module is same-origin and gets the loader's nonce, so a CSP needs no extra source for it. It writes no cookie, localStorage or sessionStorage.
 
 **Gate.** A performance event is forwarded only when the switch is on and the visitor's consent tier is 1 or higher (Analytics category granted). The gate runs before anything else: at tier 0, or with the switch off, the beacon is answered with 204 and nothing is forwarded. It is not turned into a `load` event.
 

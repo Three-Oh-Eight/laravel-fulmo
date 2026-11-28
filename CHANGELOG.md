@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-28
+
+### Added
+
+- `Fulmo::consentScriptUrl()`: the consent bundle URL with `?v=` and the content version (first 12 hex characters of the sha256) of the copy published in the public path; without a published copy, the bare URL.
+- `Fulmo::assetVersion($path)`: a file's content version, memoized per process, `null` for a missing file.
+
+### Changed
+
+- `<x-fulmo::tracker />` renders the consent bundle tag from `Fulmo::consentScriptUrl()`, so the src changes whenever the published bundle's content changes and CDNs and browsers fetch a new release at once instead of keeping the old bundle for the static-file cache lifetime.
+- `Fulmo::performanceScriptUrl()` and `data-perf` carry `?v=` with the vendored module's content version.
+- `GET {prefix}/perf.js` answers `Cache-Control: public, max-age=31536000, immutable` when `?v=` matches the module's content version, and `public, max-age=300` without it or with another version (was `public, max-age=3600` for every request).
+- Republish the assets after upgrading so the published bundle, and with it the URL, is current: `php artisan vendor:publish --tag=fulmo-assets --force`. A published `fulmo-views` copy of the component needs `src="{{ $fulmo->consentScriptUrl() }}"` on the bundle tag.
+
 ## [0.2.0] - 2026-11-27
 
 ### Added
@@ -67,7 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.1.1...v0.1.2

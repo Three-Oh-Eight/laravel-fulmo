@@ -24,12 +24,16 @@
     (GET {prefix}/perf.js); without it, no attribute and no performance code.
     track.js loads the module only when FulmoConsent.grantedAtLoad() is true,
     so a grant made on this page starts measuring on the next page view.
+
+    Both shipped files are referenced with ?v= and their content version
+    (Fulmo::consentScriptUrl(), Fulmo::performanceScriptUrl()), so a new
+    release is fetched at once despite long static-file caching.
 --}}
 @php($fulmo = app(\ThreeOhEight\Fulmo\Fulmo::class))
 @if ($fulmo->consentEnabled() || $fulmo->trackerEnabled())
     @php($fulmoNonce = $fulmo->cspNonce())
     @if ($fulmo->consentEnabled())
-        <script src="/vendor/fulmo/fulmo-consent.min.js" defer data-site="{{ $fulmo->site() }}" data-base="{{ $fulmo->consentBase() }}" data-auto @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif></script>
+        <script src="{{ $fulmo->consentScriptUrl() }}" defer data-site="{{ $fulmo->site() }}" data-base="{{ $fulmo->consentBase() }}" data-auto @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif></script>
     @endif
     @if ($fulmo->trackerEnabled())
         <script data-fulmo-tracker @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif>

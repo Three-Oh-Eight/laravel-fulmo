@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Blade;
 use ThreeOhEight\Fulmo\Facades\Fulmo;
+use ThreeOhEight\Fulmo\Fulmo as FulmoService;
 
 require_once __DIR__.'/helpers.php';
 
@@ -31,8 +32,79 @@ function trackerRender(array $config = []): string
 /** The consent bundle's script tag, or null. */
 function trackerConsentTag(string $html): ?string
 {
-    return preg_match('#<script[^>]*src="/vendor/fulmo/fulmo-consent\.min\.js"[^>]*></script>#', $html, $matches) === 1 ? $matches[0] : null;
+    return preg_match('#<script[^>]*src="/vendor/fulmo/fulmo-consent\.min\.js(\?v=[0-9a-f]{12})?"[^>]*></script>#', $html, $matches) === 1 ? $matches[0] : null;
 }
+
+/**
+ * Point the public path at a fresh temporary directory, optionally with a
+ * published consent bundle holding $bundle, and drop the memoized Fulmo
+ * instance so the next render hashes again. Returns the bundle's path.
+ */
+function trackerPublish(?string $bundle): string
+{
+    $public = sys_get_temp_dir().'/fulmo-public-'.bin2hex(random_bytes(6));
+    $file = $public.'/vendor/fulmo/fulmo-consent.min.js';
+    mkdir(dirname($file), 0777, true);
+    app()->usePublicPath($public);
+
+    if ($bundle !== null) {
+        file_put_contents($file, $bundle);
+    }
+
+    app()->forgetInstance(FulmoService::class);
+    Fulmo::clearResolvedInstance(FulmoService::class);
+
+    return $file;
+}
+
+it('versions the consent bundle src with the content hash of the published copy', function () {
+    trackerPublish('console.log("one");');
+    $version = substr(hash('sha256', 'console.log("one");'), 0, 12);
+
+    expect(trackerConsentTag(trackerRender()))->toContain('src="/vendor/fulmo/fulmo-consent.min.js?v='.$version.'"')
+        ->and(Fulmo::consentScriptUrl())->toBe('/vendor/fulmo/fulmo-consent.min.js?v='.$version);
+});
+
+it('changes the consent bundle version when the published content changes', function () {
+    trackerPublish('console.log("one");');
+    $first = Fulmo::consentScriptUrl();
+
+    trackerPublish('console.log("two");');
+    $second = Fulmo::consentScriptUrl();
+
+    expect($first)->not->toBe($second)
+        ->and($second)->toBe('/vendor/fulmo/fulmo-consent.min.js?v='.substr(hash('sha256', 'console.log("two");'), 0, 12));
+});
+
+it('hashes a published file once per process', function () {
+    $file = trackerPublish('console.log("one");');
+    $first = Fulmo::consentScriptUrl();
+
+    file_put_contents($file, 'console.log("two");');
+
+    expect(Fulmo::consentScriptUrl())->toBe($first);
+});
+
+it('renders the consent bundle src without a version when nothing is published', function () {
+    $file = trackerPublish(null);
+
+    expect(trackerConsentTag(trackerRender()))->toContain('src="/vendor/fulmo/fulmo-consent.min.js"')
+        ->and(Fulmo::consentScriptUrl())->toBe('/vendor/fulmo/fulmo-consent.min.js')
+        ->and(Fulmo::assetVersion($file))->toBeNull();
+
+    file_put_contents($file, 'console.log("late");');
+
+    expect(Fulmo::consentScriptUrl())->toBe('/vendor/fulmo/fulmo-consent.min.js?v='.substr(hash('sha256', 'console.log("late");'), 0, 12));
+});
+
+it('derives the consent version from the published copy, not the vendored one', function () {
+    trackerPublish('console.log("stale publish");');
+
+    $vendored = substr((string) hash_file('sha256', dirname(__DIR__, 3).'/public/fulmo-consent.min.js'), 0, 12);
+
+    expect(Fulmo::consentScriptUrl())->not->toContain($vendored)
+        ->toEndWith('?v='.substr(hash('sha256', 'console.log("stale publish");'), 0, 12));
+});
 
 /** The inline loader tag with its body, or null. */
 function trackerLoader(string $html): ?string
