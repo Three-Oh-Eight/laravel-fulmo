@@ -18,6 +18,7 @@ return [
     'region_detected' => 'Standort: ',
     'strategy_strict_optin' => 'Strenge Datenschutzregeln gelten',
     'strategy_eu_standard' => 'Die DSGVO gilt',
+    'law_template' => 'Es gelten: :law und die DSGVO',
     'strategy_us_optout' => 'US-Datenschutzgesetze gelten',
     'strategy_notice_only' => 'Datenschutzhinweis',
     'tracker_id' => 'Einwilligungs-ID',

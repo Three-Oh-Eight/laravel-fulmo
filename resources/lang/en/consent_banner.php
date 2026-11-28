@@ -26,6 +26,7 @@ return [
     'region_detected' => 'Location: ',
     'strategy_strict_optin' => 'Strict privacy rules apply',
     'strategy_eu_standard' => 'The GDPR applies',
+    'law_template' => 'Applicable law: :law and the GDPR',
     'strategy_us_optout' => 'US privacy laws apply',
     'strategy_notice_only' => 'Privacy notice',
     'tracker_id' => 'Consent ID',

@@ -18,6 +18,7 @@ return [
     'region_detected' => 'Locatie: ',
     'strategy_strict_optin' => 'Strenge privacyregels van toepassing',
     'strategy_eu_standard' => 'De AVG is van toepassing',
+    'law_template' => 'Van toepassing: :law en de AVG',
     'strategy_us_optout' => 'Amerikaanse privacywetten van toepassing',
     'strategy_notice_only' => 'Privacymelding',
     'tracker_id' => 'Toestemmings-ID',

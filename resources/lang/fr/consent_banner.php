@@ -18,6 +18,7 @@ return [
     'region_detected' => 'Localisation : ',
     'strategy_strict_optin' => "Des règles de confidentialité strictes s'appliquent",
     'strategy_eu_standard' => "Le RGPD s'applique",
+    'law_template' => "Droit applicable\u{00A0}: :law et le RGPD",
     'strategy_us_optout' => "Les lois américaines sur la vie privée s'appliquent",
     'strategy_notice_only' => 'Avis de confidentialité',
     'tracker_id' => 'ID de consentement',

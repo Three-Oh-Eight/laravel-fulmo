@@ -12,6 +12,7 @@ use ThreeOhEight\Fulmo\Consent\ConsentCookie;
 use ThreeOhEight\Fulmo\Consent\ConsentFlags;
 use ThreeOhEight\Fulmo\Consent\ConsentGeo;
 use ThreeOhEight\Fulmo\Consent\ConsentStrategy;
+use ThreeOhEight\Fulmo\Consent\CookieLaw;
 
 /**
  * `GET {consent_prefix}/config` and `GET {prefix}/config`: the configuration
@@ -42,6 +43,7 @@ final class ConsentConfigController
         $strategy = ConsentStrategy::resolve($geo->country, $geo->region);
         $region = ConsentStrategy::region($geo->country);
         $locale = $this->locale();
+        $lawLabel = CookieLaw::label($geo->country, $locale);
 
         return response()
             ->json([
@@ -56,6 +58,7 @@ final class ConsentConfigController
                 'collect' => $this->collect($geo, $gpc, $cookie),
                 'region' => $region,
                 'country' => $geo->country,
+                ...($lawLabel !== null ? ['lawLabel' => $lawLabel] : []),
                 'state' => $geo->region,
                 'requireConsent' => $region === 'EU',
                 'strategy' => $strategy->wireName(),

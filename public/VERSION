@@ -1,10 +1,10 @@
 fulmo-consent.min.js: the Fulmo consent-only bundle, vendored unmodified.
 
 version: 2.0.0 (Fulmo public/js/dist/manifest.json)
-source:  Fulmo public/js/dist/fulmo-consent.min.js, built after commit 21f3a10 with FulmoConsent.grantedAtLoad()
-sha256:  4f549396bca251380255b086137d5bc6f82ef739e10cf93edbf04a00ababffbe
-bytes:   30157
-vendored: 2026-11-27
+source:  Fulmo public/js/dist/fulmo-consent.min.js, built 2026-11-28 with FulmoConsent.grantedAtLoad() and the config lawLabel on the location line
+sha256:  b2ad809d879ccc9127b1d08ba27845dd11a5316ffdf4337c03d3f4a944e76287
+bytes:   30231
+vendored: 2026-11-28
 
 fulmo-perf.min.js: the Fulmo performance module (Fulmo public/js/dist/perf.min.js), vendored unmodified.
 Served by GET {prefix}/perf.js while performance.enabled is on; track.js loads it from data-perf.

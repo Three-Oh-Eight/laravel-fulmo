@@ -41,7 +41,7 @@ it('is named and answers the edge shape field for field', function () {
 
     expect(array_keys($json))->toBe([
         'site', 'endpoint', 'ttlSec', 'version', 'cacheKey', 'sessionTtlSec', 'fields', 'collect',
-        'region', 'country', 'state', 'requireConsent', 'strategy', 'showBanner', 'bannerType',
+        'region', 'country', 'lawLabel', 'state', 'requireConsent', 'strategy', 'showBanner', 'bannerType',
         'tier0Allowed', 'requiresExplicitConsent', 'supportsGpc', 'gpcDetected', 'accentColor', 'categories', 'translations',
     ])
         ->and($json['site'])->toBe(CONSENT_SITE)
@@ -82,6 +82,39 @@ it('resolves each strategy from the trusted geo headers', function (array $heade
     'no geo header' => [[], 'strict_optin', 'EU', null, null, true, 'optin_strict', false, true, false],
     'lower case' => [['CF-IPCountry' => 'us', 'CF-Region-Code' => 'tx'], 'us_optout', 'US', 'US', 'TX', true, 'optout', true, false, true],
     'region name instead of a code' => [['CF-IPCountry' => 'US', 'CF-Region-Code' => 'Texas'], 'us_optout', 'US', 'US', null, true, 'optout', true, false, true],
+]);
+
+it('names the national cookie law in lawLabel, in the banner locale', function () {
+    config(['fulmo-forwarder.banner.locale' => 'nl']);
+
+    consentConfigGet(['CF-IPCountry' => 'NL'])
+        ->assertOk()
+        ->assertJsonPath('lawLabel', 'Van toepassing: Telecommunicatiewet en de AVG');
+
+    config(['fulmo-forwarder.banner.locale' => 'en']);
+
+    consentConfigGet(['CF-IPCountry' => 'NL'])
+        ->assertOk()
+        ->assertJsonPath('lawLabel', 'Applicable law: Telecommunicatiewet and the GDPR');
+});
+
+it('also labels a strict_optin country such as DE', function () {
+    config(['fulmo-forwarder.banner.locale' => 'de']);
+
+    $json = consentConfigGet(['CF-IPCountry' => 'DE'])->assertOk()->assertJsonPath('strategy', 'strict_optin')->json();
+
+    expect($json['lawLabel'])->toBeString()->not->toBeEmpty()->toContain('DSGVO');
+});
+
+it('omits lawLabel outside the EEA and for unknown geo', function (array $headers) {
+    $json = consentConfigGet($headers)->assertOk()->json();
+
+    expect($json)->not->toHaveKey('lawLabel');
+})->with([
+    'us' => [['CF-IPCountry' => 'US', 'CF-Region-Code' => 'CA']],
+    'japan' => [['CF-IPCountry' => 'JP']],
+    'unknown' => [['CF-IPCountry' => 'XX']],
+    'no geo header' => [[]],
 ]);
 
 it('reads geo only from the configured header names', function () {
