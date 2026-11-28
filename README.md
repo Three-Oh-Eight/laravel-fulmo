@@ -114,7 +114,15 @@ All keys live in `config/fulmo-forwarder.php`.
 |-----|---------|---------|
 | `enabled` | `env('FULMO_TRACKER_ENABLED', false)` | Tracker switch. Gates the beacon route (404 when off), the inline loader that injects `track.js` and `Fulmo::cspSources()`. The consent side has its own switch, `consent.enabled`. |
 | `site` | `env('FULMO_TRACKER_SITE', '')` | Host only, no scheme. The tag's `data-site` and the only `s` a beacon or consent proof may carry. |
-| `script_url` | `https://fulmo.io/js/track.js` | Fulmo's `track.js`, injected only after the visitor grants Analytics. |
+| `script_url` | `https://fulmo.io/js/track.js` | Fulmo's `track.js`, injected only after the visitor grants Analytics, with `?v=` and its content version, see [The track.js version](#the-trackjs-version). |
+
+### `script_version`
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `enabled` | `env('FULMO_SCRIPT_VERSION_ENABLED', true)` | Appends `?v=` with `track.js`'s content version to the injected URL. `false` injects `script_url` as configured and never asks Fulmo. |
+| `ttl` | `600` | Seconds a fetched version is kept before it is checked again. |
+| `url` | `null` | Where the version is published. `null` means `script_url` without its query plus `.version`, so `https://fulmo.io/js/track.js.version`. |
 
 ### `routes`
 
@@ -246,9 +254,21 @@ Every URL the package emits for a file it ships carries `?v=` and a content vers
 
 - The consent bundle (`Fulmo::consentScriptUrl()`) is versioned by the copy published in your public path, the file your web server really serves. Republish after an upgrade (`php artisan vendor:publish --tag=fulmo-assets --force`) and the URL follows; while nothing is published the URL has no `?v=`.
 - The performance module (`Fulmo::performanceScriptUrl()`, the `data-perf` value) is versioned by the vendored `public/fulmo-perf.min.js`.
-- The external `track.js` URL (`script_url`) is used as configured.
+- The external `track.js` (`Fulmo::trackerScriptUrl()`) is versioned by Fulmo, see below.
 
-Each file is hashed once per process (`Fulmo::assetVersion($path)`). Under Octane or another long-running worker, restart the workers after republishing, as on any deploy.
+Each shipped file is hashed once per process (`Fulmo::assetVersion($path)`). Under Octane or another long-running worker, restart the workers after republishing, as on any deploy.
+
+### The track.js version
+
+`track.js` lives on Fulmo, which serves it with a one year max-age behind a CDN, and it changes without a package release. Fulmo therefore publishes the script's content version next to it, at `{script_url}.version` (`https://fulmo.io/js/track.js.version`), as `{"version":"0123456789ab"}` with a short max-age. The loader injects `https://fulmo.io/js/track.js?v=0123456789ab`, so a new `track.js` reaches browsers and the CDN within `script_version.ttl` seconds, with no release and nothing to do on your site.
+
+- Rendering never waits for Fulmo. The version is read from your app cache; when the entry is older than `script_version.ttl` (default 10 minutes), the page renders with the last known version and one refresh runs after the response (Laravel's `defer()`), behind a cache lock so concurrent requests never stampede Fulmo, with a 2 second timeout.
+- A timeout, a 5xx or an unusable answer keeps the last known version (kept without expiry) and is retried after at most a minute. Without a known version, the URL is used bare.
+- A 404 means the source does not exist (an older Fulmo, or a custom `script_url` whose host publishes no version): the bare URL, checked again after one `ttl`.
+- A custom `script_url` is versioned from `{script_url}.version` on its own host, or from `script_version.url`; a relative or protocol-relative `script_url` is used bare.
+- `Fulmo::cspSources()` keeps returning the bare `script_url`: CSP source matching ignores the query string, so `?v=` needs no policy change.
+
+The component renders the URL from `Fulmo::trackerScriptUrl()`. A published `fulmo-views` copy needs `var scriptUrl = @js($fulmo->trackerScriptUrl());` in the loader to pick it up.
 
 ### CSP nonce
 

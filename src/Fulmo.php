@@ -20,6 +20,7 @@ use ThreeOhEight\Fulmo\Http\Controllers\PerformanceScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerController;
 use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
 use ThreeOhEight\Fulmo\Http\Middleware\RejectOversizedBody;
+use ThreeOhEight\Fulmo\Tracker\ScriptVersion;
 
 class Fulmo
 {
@@ -80,6 +81,37 @@ class Fulmo
     public function scriptUrl(): string
     {
         return trim((string) config('fulmo-forwarder.script_url', ''));
+    }
+
+    /**
+     * The track.js URL the loader injects: scriptUrl() with ?v= and the
+     * script's content version as Fulmo publishes it (ScriptVersion, read
+     * from the app cache, refreshed after the response), so a new track.js
+     * is fetched at once despite its one year max-age. The bare scriptUrl()
+     * while no version is known or script_version.enabled is off.
+     */
+    public function trackerScriptUrl(): string
+    {
+        $url = $this->scriptUrl();
+
+        if ($url === '') {
+            return '';
+        }
+
+        $version = $this->app->make(ScriptVersion::class)->current($url);
+
+        if ($version === null) {
+            return $url;
+        }
+
+        $fragment = '';
+
+        if (($hash = strpos($url, '#')) !== false) {
+            $fragment = substr($url, $hash);
+            $url = substr($url, 0, $hash);
+        }
+
+        return $url.(str_contains($url, '?') ? '&' : '?').self::VERSION_QUERY.'='.$version.$fragment;
     }
 
     /**

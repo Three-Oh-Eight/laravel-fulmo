@@ -27,7 +27,10 @@
 
     Both shipped files are referenced with ?v= and their content version
     (Fulmo::consentScriptUrl(), Fulmo::performanceScriptUrl()), so a new
-    release is fetched at once despite long static-file caching.
+    release is fetched at once despite long static-file caching. track.js
+    itself lives on Fulmo; its ?v= is the version Fulmo publishes at
+    {script_url}.version (Fulmo::trackerScriptUrl(), ScriptVersion), read
+    from the app cache and refreshed after the response, never inline.
 --}}
 @php($fulmo = app(\ThreeOhEight\Fulmo\Fulmo::class))
 @if ($fulmo->consentEnabled() || $fulmo->trackerEnabled())
@@ -38,7 +41,7 @@
     @if ($fulmo->trackerEnabled())
         <script data-fulmo-tracker @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif>
             (function () {
-                var scriptUrl = @js($fulmo->scriptUrl());
+                var scriptUrl = @js($fulmo->trackerScriptUrl());
                 var site = @js($fulmo->site());
                 var base = @js($fulmo->trackerBase());
                 @if ($fulmo->performanceScriptUrl() !== null)

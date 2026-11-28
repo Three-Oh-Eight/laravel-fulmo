@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Fulmo::trackerScriptUrl()`: `script_url` with `?v=` and `track.js`'s content version as Fulmo publishes it at `{script_url}.version` (`{"version":"..."}`), so a changed `track.js` is fetched at once despite its one year max-age, without a package release.
+- `ThreeOhEight\Fulmo\Tracker\ScriptVersion`: reads the version from the app cache only and refreshes it after the response (`defer()`), behind a cache lock, with a 2 second timeout. A failure keeps the last known version and retries within a minute; a 404 means no version for one `ttl`; without a known version the URL stays bare. Rendering never waits for Fulmo.
+- `script_version.enabled` (`FULMO_SCRIPT_VERSION_ENABLED`, default `true`), `script_version.ttl` (default `600`) and `script_version.url` (default `null`, derived from `script_url`). A published config file needs no change: the new top-level key comes from the package defaults.
+
+### Changed
+
+- `<x-fulmo::tracker />` injects `Fulmo::trackerScriptUrl()` instead of the bare `script_url`. `Fulmo::scriptUrl()` and `Fulmo::cspSources()` are unchanged. A published `fulmo-views` copy needs `var scriptUrl = @js($fulmo->trackerScriptUrl());`.
+- Existing sites only need `composer update three_oh_eight/laravel-fulmo`; until Fulmo publishes the version source the URL stays bare, as before.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

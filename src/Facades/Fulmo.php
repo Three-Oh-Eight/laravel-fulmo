@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Facade;
  * @method static bool consentEnabled() Whether the consent banner and its routes are on (FULMO_CONSENT_ENABLED).
  * @method static string site()
  * @method static string scriptUrl()
+ * @method static string trackerScriptUrl() scriptUrl() with ?v= (track.js's content version as Fulmo publishes it) when one is known.
  * @method static bool trackerEnabled() enabled() plus a site and a script URL; renders the loader, decides cspSources().
  * @method static bool performanceEnabled()
  * @method static string|null performanceScriptUrl() GET {prefix}/perf.js with ?v= (the module's content version), null while off.

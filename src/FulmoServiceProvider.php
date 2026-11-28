@@ -11,6 +11,7 @@ use ThreeOhEight\Fulmo\Consent\ConsentCookie;
 use ThreeOhEight\Fulmo\Console\ForwardConsentProofs;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
+use ThreeOhEight\Fulmo\Tracker\ScriptVersion;
 use ThreeOhEight\Fulmo\Transport\HttpTransport;
 
 class FulmoServiceProvider extends ServiceProvider
@@ -20,6 +21,7 @@ class FulmoServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/fulmo-forwarder.php', 'fulmo-forwarder');
 
         $this->app->singleton(Fulmo::class);
+        $this->app->singleton(ScriptVersion::class);
 
         // One HTTP transport for both contracts. The "If" variants keep a binding the app made first;
         // one made later, or through Fulmo::transportUsing(), replaces these.

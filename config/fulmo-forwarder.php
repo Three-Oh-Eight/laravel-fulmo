@@ -26,6 +26,29 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Script version
+    |--------------------------------------------------------------------------
+    |
+    | Fulmo serves track.js with a one year max-age, so the loader appends
+    | ?v= with the script's content version, which Fulmo publishes as
+    | {"version":"..."} at the script URL plus ".version" (or at url). The
+    | version is kept in the app cache for ttl seconds and refreshed after
+    | the response, never inline; on a failure the last known version stays,
+    | and without one (or after a 404) the script URL is used bare.
+    | enabled false always uses the bare script URL.
+    |
+    */
+
+    'script_version' => [
+        'enabled' => (bool) env('FULMO_SCRIPT_VERSION_ENABLED', true),
+
+        'ttl' => 600,
+
+        'url' => null,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Routes
     |--------------------------------------------------------------------------
     |
