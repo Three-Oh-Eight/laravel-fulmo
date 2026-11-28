@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
 ### Added
 
 - Recordings: heatmaps (`POST {prefix}/hm`), form analytics (`{prefix}/fa`) and session replay (`{prefix}/sr`), each off by default (`FULMO_HEATMAP_ENABLED`, `FULMO_FORMS_ENABLED`, `FULMO_REPLAY_ENABLED`) with its own body limit (`heatmap`, `forms`, `replay` `max_body_bytes`) and rate limits (`limits.*_per_ip`, `limits.*_global`). Forwarded to Fulmo through `Contracts\RecordingTransport` and the `ForwardRecording` job; `Fulmo::transportUsing()` takes an optional third closure.
 - The `rec` consent category (list it in `consent.categories`; offered only while at least one recording is switched on): explicit choice, requires Analytics, never on by default, off under GPC. The grant is re-checked by Fulmo.
 - Script routes `GET {prefix}/heatmap.js`, `{prefix}/forms.js` and `{prefix}/replay.js` serving the vendored scripts (rrweb included, see `public/THIRD_PARTY_LICENSES.md`); `<x-fulmo::tracker />` renders them as consent gated tags for each enabled feature.
 - `routes.global_body_guard` (`FULMO_GLOBAL_BODY_GUARD`, default `true`): `GuardFulmoBodySize` is prepended to the global middleware stack.
+
+### Changed
+
+- An oversized request body that arrives without a `Content-Length` header is now answered with 413 on the tracker, consent-log and recording routes, where 0.4.0 answered 204. The global body guard `routes.global_body_guard` (default on) rejects oversized bodies before the framework parses them, so apps can remove their own guard.
 
 ### Fixed
 
@@ -118,7 +124,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.0...v0.2.1
