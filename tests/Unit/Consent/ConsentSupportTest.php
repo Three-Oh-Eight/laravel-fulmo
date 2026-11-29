@@ -97,3 +97,26 @@ it('believes geo headers only from a trusted proxy and only by the configured na
 
     expect([$renamed->country, $renamed->region])->toBe(['NL', null]);
 });
+
+it('recomputes the memoised geo when a header value, the peer or proxy trust changes on the same request', function () {
+    Request::setTrustedProxies(['172.70.0.0/13'], Request::HEADER_X_FORWARDED_FOR);
+
+    $request = Request::create('/', 'GET', server: ['REMOTE_ADDR' => '172.70.1.1', 'HTTP_CF_IPCOUNTRY' => 'NL', 'HTTP_CF_REGION_CODE' => 'NH']);
+
+    expect(ConsentGeo::fromRequest($request)->country)->toBe('NL');
+
+    $request->headers->set('CF-IPCountry', 'DE');
+    expect(ConsentGeo::fromRequest($request)->country)->toBe('DE');
+
+    $request->headers->set('CF-Region-Code', 'BY');
+    expect(ConsentGeo::fromRequest($request)->region)->toBe('BY');
+
+    $request->server->set('REMOTE_ADDR', '198.51.100.7');
+    expect(ConsentGeo::fromRequest($request)->country)->toBeNull();
+
+    $request->server->set('REMOTE_ADDR', '172.70.1.1');
+    expect(ConsentGeo::fromRequest($request)->country)->toBe('DE');
+
+    Request::setTrustedProxies([], -1);
+    expect(ConsentGeo::fromRequest($request)->country)->toBeNull();
+});

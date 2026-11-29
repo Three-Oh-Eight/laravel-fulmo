@@ -16,6 +16,10 @@ namespace ThreeOhEight\Fulmo\Consent;
  * unknown, resolve to StrictOptin and report the `EU` region, so missing geo
  * never shows less of a wall than known geo would. This is the one place
  * that decides whether a country code is known.
+ *
+ * On top of the regional rules, fulmo-forwarder.consent.minimum_strategy
+ * sets a floor (resolve()): a controller established in the EU/EEA is bound
+ * by its own cookie law for every visitor, wherever they are.
  */
 enum ConsentStrategy: string
 {
@@ -49,11 +53,15 @@ enum ConsentStrategy: string
     /** Explicit opt-in before anything. */
     public const array STRICT_OPTIN_COUNTRIES = ['DE', 'AT', 'BE', 'GB', 'KR'];
 
-    /** GDPR-style opt-in. */
+    /**
+     * GDPR-style opt-in. Includes the EU outermost regions with their own
+     * ISO code (GP, MQ, GF, RE, YT, MF: French law) and Åland (AX: Finnish
+     * law), which are EU territory. BL and PM are not, so they stay out.
+     */
     public const array EU_COUNTRIES = [
         'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV',
         'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'CH', 'BR', 'GB', 'IS', 'LI',
-        'NO',
+        'NO', 'GP', 'MQ', 'GF', 'RE', 'YT', 'MF', 'AX',
     ];
 
     /** US states with opt-out privacy statutes. */
@@ -77,7 +85,27 @@ enum ConsentStrategy: string
 
         $upper = strtoupper(trim($country));
 
-        return in_array($upper, self::ISO_3166_ALPHA2, true) ? $upper : null;
+        return isset(self::set('iso')[$upper]) ? $upper : null;
+    }
+
+    /**
+     * A constant list as a flipped-key lookup, built once per process (the
+     * lists are constants, so this is safe across requests).
+     *
+     * @return array<string, int>
+     */
+    private static function set(string $name): array
+    {
+        static $sets = [];
+
+        return $sets[$name] ??= array_flip(match ($name) {
+            'iso' => self::ISO_3166_ALPHA2,
+            'strict' => self::STRICT_OPTIN_COUNTRIES,
+            'eu' => self::EU_COUNTRIES,
+            'euRegion' => self::EU_REGION_COUNTRIES,
+            'usStates' => self::US_OPTOUT_STATES,
+            default => self::NOTICE_ONLY_COUNTRIES,
+        });
     }
 
     /** The coarse region label: `EU` (also for unknown geo), `US` or `OTHER`. */
@@ -86,31 +114,98 @@ enum ConsentStrategy: string
         $known = self::knownCountry($country);
 
         return match (true) {
-            $known === null, in_array($known, self::EU_REGION_COUNTRIES, true) => 'EU',
+            $known === null, isset(self::set('euRegion')[$known]) => 'EU',
             $known === 'US' => 'US',
             default => 'OTHER',
         };
     }
 
-    /** The regime for a country and subdivision, first match wins. */
+    /**
+     * The effective regime for a visitor: the regional one (regional()), raised
+     * to fulmo-forwarder.consent.minimum_strategy when that floor is stricter.
+     * Every caller (the consent config, the flags, the tier, the beacons) goes
+     * through here, so the floor cannot be bypassed.
+     */
     public static function resolve(?string $country, ?string $region): self
     {
-        $known = self::knownCountry($country);
+        $floor = self::minimum();
 
-        if ($known === null || in_array($known, self::STRICT_OPTIN_COUNTRIES, true)) {
+        // Memoised per request (`fulmo.strategy`), fingerprinted by its inputs.
+        return RequestMemo::remember(
+            'fulmo.strategy',
+            ($country ?? "\0").'|'.($region ?? "\0").'|'.($floor === null ? "\0" : $floor->value),
+            static function () use ($country, $region, $floor): self {
+                $regional = self::regional($country, $region);
+
+                return $floor === null ? $regional : $regional->atLeast($floor);
+            },
+        );
+    }
+
+    /**
+     * The configured floor (fulmo-forwarder.consent.minimum_strategy): null
+     * when unset or empty, the named strategy when valid (trimmed, case
+     * folded), and StrictOptin for any other value, so a typo fails closed
+     * instead of being ignored.
+     */
+    public static function minimum(): ?self
+    {
+        $configured = config('fulmo-forwarder.consent.minimum_strategy');
+
+        if ($configured === null || (is_string($configured) && trim($configured) === '')) {
+            return null;
+        }
+
+        if (! is_string($configured)) {
             return self::StrictOptin;
         }
 
-        if (in_array($known, self::EU_COUNTRIES, true)) {
+        return self::tryFrom(strtolower(trim($configured))) ?? self::StrictOptin;
+    }
+
+    /** How strict this regime is: StrictOptin 4 down to Default 0. */
+    public function strictness(): int
+    {
+        return match ($this) {
+            self::StrictOptin => 4,
+            self::EuStandard => 3,
+            self::UsOptout => 2,
+            self::NoticeOnly => 1,
+            self::Default => 0,
+        };
+    }
+
+    /** The stricter of this regime and $floor. */
+    public function atLeast(self $floor): self
+    {
+        return $floor->strictness() > $this->strictness() ? $floor : $this;
+    }
+
+    /** Whether consent is required before any tier 1 data (the opt-in regimes). */
+    public function requiresConsent(): bool
+    {
+        return $this === self::StrictOptin || $this === self::EuStandard;
+    }
+
+    /** The regime for a country and subdivision by the regional rules alone, first match wins. */
+    public static function regional(?string $country, ?string $region): self
+    {
+        $known = self::knownCountry($country);
+
+        if ($known === null || isset(self::set('strict')[$known])) {
+            return self::StrictOptin;
+        }
+
+        if (isset(self::set('eu')[$known])) {
             return self::EuStandard;
         }
 
         // No state means it may be an opt-out state, so opt-out rules apply.
-        if ($known === 'US' && ($region === null || $region === '' || in_array(strtoupper($region), self::US_OPTOUT_STATES, true))) {
+        if ($known === 'US' && ($region === null || $region === '' || isset(self::set('usStates')[strtoupper($region)]))) {
             return self::UsOptout;
         }
 
-        if (in_array($known, self::NOTICE_ONLY_COUNTRIES, true)) {
+        if (isset(self::set('notice')[$known])) {
             return self::NoticeOnly;
         }
 
@@ -119,7 +214,8 @@ enum ConsentStrategy: string
 
     /**
      * The tier the worker resolves (0 to 2): the stored choice, else the
-     * strategy default; GPC caps every US visitor at 1; DNT never changes it.
+     * effective strategy's default (resolve(), floor included); GPC caps
+     * every US visitor at 1; DNT never changes it.
      */
     public static function tier(?string $country, ?string $region, bool $gpc, ?string $cookie): int
     {

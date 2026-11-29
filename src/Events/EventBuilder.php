@@ -26,7 +26,9 @@ use ThreeOhEight\Fulmo\Consent\ConsentGeo;
  * search term need tier 1; query strings with UTM keys and the `utm` object
  * need tier 2. The `url` never carries its fragment, nor `utm_*` query keys
  * unless `utm` is granted. The `path` never carries a query or fragment, and
- * the `ref` is reduced to `scheme://host[:port]path` (referrer()). An outbound click and an exit's `exit_url` need
+ * the `ref`, an exit's `exit_url` and every event prop holding a URL (the
+ * `href` of an outbound or download click) are reduced to
+ * `scheme://host[:port]path` (referrer(), propUrl()). An outbound click and an exit's `exit_url` need
  * `om`, a download click `dl`, a scroll depth event `sd`. A `perf` beacon needs tier 1 and
  * fulmo-forwarder.performance.enabled, else it is dropped (see performance()).
  *
@@ -80,6 +82,14 @@ final class EventBuilder
     private const int MAX_FUTURE_MS = 300_000;
 
     private const int MAX_EVENT_PROPS = 20;
+
+    private const int MAX_PROP_LENGTH = 1000;
+
+    /** Event prop keys that always hold a URL (track.js's outbound and download clicks), compared lowercased. */
+    private const array URL_PROP_KEYS = ['href', 'url'];
+
+    /** Schemes that make a prop value URL-like on a bare `scheme:` prefix (no `//` needed), see urlProp(). */
+    private const array URL_SCHEMES = ['http', 'https', 'ftp', 'mailto', 'tel', 'javascript', 'data'];
 
     public const int MAX_USER_AGENT_LENGTH = 512;
 
@@ -200,8 +210,9 @@ final class EventBuilder
             $reason = $payload['exit_reason'] ?? null;
             $event['exit_reason'] = in_array($reason, self::EXIT_REASONS, true) ? $reason : '';
 
-            // The page the visitor left for is outbound data: it needs `om`.
-            if ($flags['om'] === 1 && ($exitUrl = $this->string($payload['exit_url'] ?? null, 2048)) !== null) {
+            // The page the visitor left for is outbound data: it needs `om`. Reduced like a
+            // referrer, so its query and fragment never leave; an unusable URL is left out.
+            if ($flags['om'] === 1 && ($exitUrl = $this->referrer($payload['exit_url'] ?? null)) !== null) {
                 $event['exit_url'] = $exitUrl;
             }
         }
@@ -406,7 +417,8 @@ final class EventBuilder
 
     /**
      * track.js's own event shape: a name of word characters, dots and dashes
-     * and up to twenty scalar props.
+     * and up to twenty scalar props. A prop that holds a URL (urlProp()) is
+     * reduced by propUrl() and left out when that gives nothing.
      *
      * @return array{name: string, props: array<string, string|int|float|bool>}|null
      */
@@ -427,14 +439,63 @@ final class EventBuilder
                 continue;
             }
 
-            if (is_string($prop)) {
-                $props[$key] = mb_substr(mb_scrub($prop, 'UTF-8'), 0, 1000);
+            if (is_string($prop) && $this->urlProp($key, $prop)) {
+                $reduced = $this->propUrl($prop);
+
+                if ($reduced !== null) {
+                    $props[$key] = substr($reduced, 0, self::MAX_PROP_LENGTH);
+                }
+            } elseif (is_string($prop)) {
+                $props[$key] = mb_substr(mb_scrub($prop, 'UTF-8'), 0, self::MAX_PROP_LENGTH);
             } elseif (is_int($prop) || is_bool($prop) || (is_float($prop) && is_finite($prop))) {
                 $props[$key] = $prop;
             }
         }
 
         return ['name' => $value['name'], 'props' => $props];
+    }
+
+    /**
+     * Whether an event prop holds a URL. The rule, mirrored by Fulmo's server:
+     *  1. the key is `href` or `url` (case-insensitive), the props track.js
+     *     puts on its outbound and download clicks; or
+     *  2. after leading ASCII whitespace and control characters, the value
+     *     starts with `//`, with any `scheme://` (scheme `[a-z][a-z0-9+.-]*`),
+     *     or with one of the URL_SCHEMES followed by `:`, all case-insensitive
+     *     (so `https:host/x?q`, `mailto:a@b?subject=x` and `tel:+31...` count).
+     * Any other colon is plain text: `label: x`, `10:30` and `note:abc` are not
+     * URL-like and are kept as sent. A URL-like value is reduced by propUrl():
+     * http(s) by the referrer rule, everything else dropped.
+     */
+    private function urlProp(string $key, string $value): bool
+    {
+        return in_array(strtolower($key), self::URL_PROP_KEYS, true)
+            || preg_match('#^[\x00-\x20]*(?://|[a-z][a-z0-9+.-]*://|(?:'.implode('|', self::URL_SCHEMES).'):)#i', $value) === 1;
+    }
+
+    /**
+     * A URL prop reduced like a referrer (referrer()): `scheme://host[:port]path`,
+     * no userinfo, query or fragment. A same-site path (one `/`, not `//`) is
+     * cut at its first `?` or `#`. Anything else (another scheme, a relative
+     * or protocol-relative URL, a malformed one) is null, so the prop is left
+     * out rather than forwarded raw.
+     */
+    private function propUrl(string $value): ?string
+    {
+        $reduced = $this->referrer($value);
+
+        if ($reduced !== null) {
+            return $reduced;
+        }
+
+        $value = trim($value, " \t\r\n");
+
+        if (! str_starts_with($value, '/') || str_starts_with($value, '//')
+            || str_contains($value, '\\') || preg_match('/[^\x21-\x7E]/', $value) === 1) {
+            return null;
+        }
+
+        return substr($value, 0, strcspn($value, '?#'));
     }
 
     /**

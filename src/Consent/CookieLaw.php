@@ -12,7 +12,9 @@ namespace ThreeOhEight\Fulmo\Consent;
  * Names are the official short title in the national language when it uses
  * Latin script, else the official law number. They carry no article numbers
  * and do not depend on the visitor's locale. Keyed by ISO 3166-1 alpha-2
- * code, alphabetical.
+ * code, alphabetical. The EU outermost regions with their own ISO code (GF,
+ * GP, MF, MQ, RE, YT) carry the French rule and Åland (AX) the Finnish one;
+ * BL and PM are not EU territory and have no entry.
  *
  * Estonia (EE) deliberately has no entry: it has no national act that its
  * regulator cites for the cookie rule (it applies the ePrivacy Directive
@@ -26,6 +28,8 @@ final class CookieLaw
     public const array NAMES = [
         // https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=20011678
         'AT' => 'TKG 2021',
+        // Åland: the Finnish rule.
+        'AX' => 'Laki sähköisen viestinnän palveluista',
         // https://www.ejustice.just.fgov.be/eli/wet/2018/07/30/2018040581/justel
         'BE' => 'Wet van 30 juli 2018',
         // https://www.mtc.government.bg/sites/default/files/electronic_commerce_act-en_kym_26.02.2019.pdf
@@ -44,6 +48,9 @@ final class CookieLaw
         'FI' => 'Laki sähköisen viestinnän palveluista',
         // https://www.cnil.fr/fr/cookies-et-autres-traceurs/regles/cookies/que-dit-la-loi
         'FR' => 'Loi Informatique et Libertés',
+        // The French outermost regions with their own ISO code: the French rule.
+        'GF' => 'Loi Informatique et Libertés',
+        'GP' => 'Loi Informatique et Libertés',
         // https://www.dpa.gr/el/enimerwtiko/thematikes_enotites/electronikesepikoinwnies/cookies/cookies_diadiktuo_cookies
         'GR' => 'Law 3471/2006',
         // https://narodne-novine.nn.hr/clanci/sluzbeni/2022_07_76_1116.html
@@ -64,6 +71,8 @@ final class CookieLaw
         'LU' => 'Loi du 30 mai 2005',
         // https://likumi.lv/ta/id/96619
         'LV' => 'Informācijas sabiedrības pakalpojumu likums',
+        'MF' => 'Loi Informatique et Libertés',
+        'MQ' => 'Loi Informatique et Libertés',
         // https://idpc.org.mt/?p=1445
         'MT' => 'S.L. 586.01',
         // https://wetten.overheid.nl/BWBR0009950/2026-07-01#Hoofdstuk11_Artikel11.7a
@@ -74,6 +83,7 @@ final class CookieLaw
         'PL' => 'Prawo komunikacji elektronicznej',
         // https://www.pgdlisboa.pt/leis/lei_mostra_estrutura.php?tabela=leis&nid=707
         'PT' => 'Lei n.º 41/2004',
+        'RE' => 'Loi Informatique et Libertés',
         // https://legislatie.just.ro/Public/DetaliiDocument/214211
         'RO' => 'Legea nr. 506/2004',
         // https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/lag-2022482-om-elektronisk-kommunikation_sfs-2022-482/
@@ -82,6 +92,7 @@ final class CookieLaw
         'SI' => 'ZEKom-2',
         // https://www.teleoff.gov.sk/files/urad/odbory-oddelenia/odbor-statneho-dohladu-elektronickych-komunikacii/problematika-cookies/stanovisko-uradu-k-ziskavaniu-suhlasu/cookies-stanovisko_12-11-2025.pdf
         'SK' => 'Zákon o elektronických komunikáciách',
+        'YT' => 'Loi Informatique et Libertés',
     ];
 
     /**

@@ -23,7 +23,10 @@ use ThreeOhEight\Fulmo\Consent\CookieLaw;
  * enforces tier and categories server-side whatever the script sends.
  *
  * Geo comes from the trusted proxy headers (ConsentGeo); unknown geo is the
- * strict wall. The banner copy is fulmo::consent_banner in banner.locale,
+ * strict wall. Every strategy field (`strategy`, the banner fields,
+ * `requireConsent`, `collect`) follows the effective strategy, so the
+ * consent.minimum_strategy floor included; `region`, `country`, `state` and
+ * `lawLabel` stay the visitor's own. The banner copy is fulmo::consent_banner in banner.locale,
  * else the application locale, else English. The body depends on the
  * visitor's geo, GPC signal, cookie and locale, so no cache may keep it:
  * `private, no-store` (so even a CDN "cache everything" rule cannot hand one
@@ -60,7 +63,7 @@ final class ConsentConfigController
                 'country' => $geo->country,
                 ...($lawLabel !== null ? ['lawLabel' => $lawLabel] : []),
                 'state' => $geo->region,
-                'requireConsent' => $region === 'EU',
+                'requireConsent' => $strategy->requiresConsent(),
                 'strategy' => $strategy->wireName(),
                 ...$strategy->bannerConfig(),
                 'gpcDetected' => $gpc,

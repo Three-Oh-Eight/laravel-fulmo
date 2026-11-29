@@ -41,12 +41,29 @@ final class ConsentCategories
         $never = config('fulmo-forwarder.consent.never_offered');
         $never = is_array($never) ? $never : [];
 
-        return array_values(array_filter(
-            self::ALL,
-            static fn (string $id): bool => in_array($id, $configured, true)
-                && ! in_array($id, $never, true)
-                && ($id !== 'rec' || self::anyRecordingEnabled()),
-        ));
+        // Memoised per request (`fulmo.categories`), never across requests;
+        // the fingerprint makes a config change within one request recompute.
+        return RequestMemo::remember(
+            'fulmo.categories',
+            serialize([$configured, $never, self::recordingFingerprint()]),
+            static fn (): array => array_values(array_filter(
+                self::ALL,
+                static fn (string $id): bool => in_array($id, $configured, true)
+                    && ! in_array($id, $never, true)
+                    && ($id !== 'rec' || self::anyRecordingEnabled()),
+            )),
+        );
+    }
+
+    /** The recording and tracker switches `rec` depends on, so the memo notices a change. */
+    private static function recordingFingerprint(): string
+    {
+        return serialize([
+            config('fulmo-forwarder.heatmap.enabled'),
+            config('fulmo-forwarder.forms.enabled'),
+            config('fulmo-forwarder.replay.enabled'),
+            config('fulmo-forwarder.enabled'),
+        ]);
     }
 
     /**

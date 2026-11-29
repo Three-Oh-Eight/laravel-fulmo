@@ -84,6 +84,109 @@ it('resolves each strategy from the trusted geo headers', function (array $heade
     'region name instead of a code' => [['CF-IPCountry' => 'US', 'CF-Region-Code' => 'Texas'], 'us_optout', 'US', 'US', null, true, 'optout', true, false, true],
 ]);
 
+it('resolves the EU outermost regions and Aland as eu_standard with their law', function (string $country, string $law) {
+    $json = consentConfigGet(['CF-IPCountry' => $country])->assertOk()->assertJson([
+        'strategy' => 'eu_standard',
+        'region' => 'EU',
+        'country' => $country,
+        'requireConsent' => true,
+        'bannerType' => 'optin',
+    ])->json();
+
+    expect($json['lawLabel'])->toContain($law)
+        ->and($json['collect']['events'])->toBeFalse();
+})->with([
+    'guadeloupe' => ['GP', 'Loi Informatique et Libertés'],
+    'martinique' => ['MQ', 'Loi Informatique et Libertés'],
+    'french guiana' => ['GF', 'Loi Informatique et Libertés'],
+    'reunion' => ['RE', 'Loi Informatique et Libertés'],
+    'mayotte' => ['YT', 'Loi Informatique et Libertés'],
+    'saint martin' => ['MF', 'Loi Informatique et Libertés'],
+    'aland' => ['AX', 'Laki sähköisen viestinnän palveluista'],
+]);
+
+it('leaves BL and PM on the default strategy, they are not EU territory', function (string $country) {
+    $json = consentConfigGet(['CF-IPCountry' => $country])->assertOk()
+        ->assertJson(['strategy' => 'notice_only', 'region' => 'OTHER', 'requireConsent' => false, 'showBanner' => false])
+        ->json();
+
+    expect($json)->not->toHaveKey('lawLabel');
+})->with(['BL', 'PM']);
+
+it('applies an eu_standard floor to a US visitor while keeping the visitor geo', function () {
+    config(['fulmo-forwarder.consent.minimum_strategy' => 'eu_standard']);
+
+    $json = consentConfigGet(['CF-IPCountry' => 'US', 'CF-Region-Code' => 'NY'])->assertOk()->assertJson([
+        'strategy' => 'eu_standard',
+        'country' => 'US',
+        'state' => 'NY',
+        'region' => 'US',
+        'requireConsent' => true,
+        'showBanner' => true,
+        'bannerType' => 'optin',
+        'tier0Allowed' => true,
+        'requiresExplicitConsent' => false,
+        'supportsGpc' => false,
+    ])->json();
+
+    expect($json)->not->toHaveKey('lawLabel')
+        ->and($json['collect']['events'])->toBeFalse()
+        ->and($json['collect']['perf'])->toBeFalse();
+});
+
+it('keeps the a flag off for a floored visitor until they choose', function () {
+    config(['fulmo-forwarder.performance.enabled' => true]);
+
+    // Without the floor a US visitor gets analytics (and perf) by default.
+    consentConfigGet(['CF-IPCountry' => 'US'])->assertJsonPath('collect.perf', true)->assertJsonPath('collect.events', true);
+
+    config(['fulmo-forwarder.consent.minimum_strategy' => 'eu_standard']);
+
+    consentConfigGet(['CF-IPCountry' => 'US'])->assertJsonPath('collect.perf', false)->assertJsonPath('collect.events', false);
+    consentConfigGet(['CF-IPCountry' => 'JP'])->assertJsonPath('collect.perf', false)->assertJsonPath('strategy', 'eu_standard');
+
+    test()->withUnencryptedCookie('fulmo_consent', 'v=3&a=1&om=1');
+    consentConfigGet(['CF-IPCountry' => 'US'])->assertJsonPath('collect.perf', true)->assertJsonPath('collect.events', true);
+});
+
+it('never lowers a stricter regional strategy to the floor', function () {
+    config(['fulmo-forwarder.consent.minimum_strategy' => 'eu_standard']);
+
+    consentConfigGet(['CF-IPCountry' => 'DE'])->assertJson(['strategy' => 'strict_optin', 'bannerType' => 'optin_strict']);
+    // Headers set by withHeaders() persist across requests in one test, so name the unknown geo explicitly.
+    consentConfigGet(['CF-IPCountry' => 'XX'])->assertJson(['strategy' => 'strict_optin', 'country' => null]);
+    expect(consentConfigGet(['CF-IPCountry' => 'NL'])->assertJsonPath('strategy', 'eu_standard')->json('lawLabel'))
+        ->toContain('Telecommunicatiewet');
+});
+
+it('fails closed to strict_optin for an invalid floor', function () {
+    config(['fulmo-forwarder.consent.minimum_strategy' => 'eu-standard']);
+
+    consentConfigGet(['CF-IPCountry' => 'US', 'CF-Region-Code' => 'CA'])->assertJson([
+        'strategy' => 'strict_optin',
+        'bannerType' => 'optin_strict',
+        'requireConsent' => true,
+        'tier0Allowed' => false,
+        'country' => 'US',
+        'state' => 'CA',
+    ]);
+});
+
+it('still reports GPC under a floor and keeps max_tier capping', function () {
+    config(['fulmo-forwarder.consent.minimum_strategy' => 'eu_standard', 'fulmo-forwarder.performance.enabled' => true]);
+    test()->withUnencryptedCookie('fulmo_consent', 'v=3&a=1&om=1');
+
+    consentConfigGet(['CF-IPCountry' => 'US', 'Sec-GPC' => '1'])
+        ->assertJson(['gpcDetected' => true, 'strategy' => 'eu_standard'])
+        ->assertJsonPath('collect.perf', true);
+
+    config(['fulmo-forwarder.consent.max_tier' => 0]);
+
+    consentConfigGet(['CF-IPCountry' => 'US', 'Sec-GPC' => '1'])
+        ->assertJson(['gpcDetected' => true, 'strategy' => 'eu_standard'])
+        ->assertJsonPath('collect.perf', false);
+});
+
 it('names the national cookie law in lawLabel, in the banner locale', function () {
     config(['fulmo-forwarder.banner.locale' => 'nl']);
 

@@ -89,6 +89,14 @@ it('is named and stores the proof record Fulmo receives', function () {
         ]);
 });
 
+it('keeps the visitor country and region in the proof under a minimum_strategy floor', function () {
+    config(['fulmo-forwarder.consent.minimum_strategy' => 'eu_standard']);
+
+    consentLogPostJson(consentLogBody(), ['CF-IPCountry' => 'US', 'CF-Region-Code' => 'ny'])->assertStatus(202);
+
+    expect(consentLogOnlyRow()->payload)->toMatchArray(['country' => 'US', 'region' => 'NY']);
+});
+
 it('stores the geo only when it names a real country and a two-letter region', function (array $headers, ?string $country, ?string $region) {
     consentLogPostJson(consentLogBody(), $headers)->assertStatus(202);
 

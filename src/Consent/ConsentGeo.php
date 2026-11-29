@@ -33,17 +33,40 @@ final readonly class ConsentGeo
         public ?string $region,
     ) {}
 
+    /** Resolved once per request (memoised on the request, `fulmo.geo`). */
     public static function fromRequest(Request $request): self
     {
-        if (! $request->isFromTrustedProxy()) {
-            return new self(null, null);
-        }
+        $countryHeader = self::headerName('country');
+        $regionHeader = self::headerName('region');
 
-        $region = self::header($request, self::headerName('region'));
+        // Every input the result depends on, so a changed header value, peer
+        // address or proxy trust on the same request recomputes.
+        // serialize() is binary-safe, so a non-UTF-8 header value still fingerprints.
+        $fingerprint = serialize([
+            $countryHeader,
+            $regionHeader,
+            $countryHeader === null ? null : $request->headers->get($countryHeader),
+            $regionHeader === null ? null : $request->headers->get($regionHeader),
+            $request->server->get('REMOTE_ADDR'),
+            $request->isFromTrustedProxy(),
+        ]);
 
-        return new self(
-            ConsentStrategy::knownCountry(self::header($request, self::headerName('country'))),
-            $region !== null && preg_match('/^[A-Za-z]{2}$/', $region) === 1 ? strtoupper($region) : null,
+        return RequestMemo::remember(
+            'fulmo.geo',
+            $fingerprint,
+            static function () use ($request, $countryHeader, $regionHeader): self {
+                if (! $request->isFromTrustedProxy()) {
+                    return new self(null, null);
+                }
+
+                $region = self::header($request, $regionHeader);
+
+                return new self(
+                    ConsentStrategy::knownCountry(self::header($request, $countryHeader)),
+                    $region !== null && preg_match('/^[A-Za-z]{2}$/', $region) === 1 ? strtoupper($region) : null,
+                );
+            },
+            $request,
         );
     }
 

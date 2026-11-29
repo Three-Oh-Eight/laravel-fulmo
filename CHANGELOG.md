@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `fulmo-forwarder.consent.minimum_strategy` (env `FULMO_CONSENT_MINIMUM_STRATEGY`, default `null`): a floor under the regional consent strategy, strictness `strict_optin > eu_standard > us_optout > notice_only > default`. `ConsentStrategy::resolve()` returns the stricter of the regional strategy (now `ConsentStrategy::regional()`) and the floor, so the consent config, the default tier, the flags and the beacons all follow it, while `country`, `state`, `region` and `lawLabel` stay the visitor's. An invalid value fails closed to `strict_optin`. Set `eu_standard` for a controller established in the EU/EEA.
+- `ConsentStrategy::minimum()`, `strictness()`, `atLeast()` and `requiresConsent()`.
+
+### Changed
+
+- The EU outermost regions with their own ISO code (GP, MQ, GF, RE, YT, MF) and Åland (AX) resolve to `eu_standard` and the `EU` region instead of the default strategy, and `CookieLaw::NAMES` names their law (the French rule, for AX the Finnish one). BL and PM are unchanged (not EU territory).
+- The consent config's `requireConsent` follows the effective strategy (true for `strict_optin` and `eu_standard`) instead of the `EU` region; without a floor the answer is unchanged.
+
+### Fixed
+
+- An exit's `exit_url` and every event prop holding a URL (the `href` of an outbound or download click, a `url` key, any value starting with `scheme://` or `//`, or with `http:`, `https:`, `ftp:`, `mailto:`, `tel:`, `javascript:` or `data:`, case-insensitive) are reduced to `scheme://host[:port]path` by the referrer rule, so no query, fragment or userinfo is forwarded; a same-site path is cut at its first `?` or `#`, and a URL that cannot be reduced (any scheme but http(s)) is left out. Other values with a colon (`label: x`, `10:30`, `note:abc`) are kept as sent.
+- The memoised visitor geo is recomputed when the geo header values, `REMOTE_ADDR` or proxy trust change on the same request, not only the configured header names.
+
 ## [0.5.3] - 2026-11-29
 
 ### Fixed

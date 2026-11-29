@@ -185,6 +185,14 @@ return [
     | (see TrustProxies), that carry the visitor's country (ISO 3166-1
     | alpha-2) and region (two-letter subdivision); region may be null.
     |
+    | minimum_strategy is a floor under the regional consent strategy:
+    | strict_optin, eu_standard, us_optout, notice_only or default (strictest
+    | first). Every visitor gets the stricter of their regional strategy and
+    | this floor; null keeps the regional rules alone. A controller
+    | established in the EU/EEA is bound by its own cookie law for visitors
+    | anywhere, so set eu_standard there. Any other value fails closed to
+    | strict_optin.
+    |
     | cookieless_visitor_hash is off by default, and then a tier 0 event
     | carries nothing that identifies the visitor. Turning it on sends the
     | visitor's IP address and user agent with every tier 0 event (no
@@ -199,6 +207,8 @@ return [
         'enabled' => (bool) env('FULMO_CONSENT_ENABLED', true),
 
         'max_tier' => 2,
+
+        'minimum_strategy' => env('FULMO_CONSENT_MINIMUM_STRATEGY'),
 
         'categories' => ['a', 'om', 'dl'],
 

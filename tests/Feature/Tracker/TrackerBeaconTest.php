@@ -639,6 +639,91 @@ it('sends the exit url only with outbound consent', function (string $cookie, bo
     'om not stated' => ['v=3&a=1', false],
 ]);
 
+it('reduces the exit url by the referrer rule, leaving out one it cannot use', function (string $input, ?string $expected) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'exit', 'exit_reason' => 'pagehide', 'exit_url' => $input]), 'v=3&a=1&om=1')->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event['type'])->toBe('exit')
+        ->and($event['exit_url'] ?? null)->toBe($expected);
+})->with(trackerReferrerFixtureCases());
+
+it('reduces the href of an outbound or download click by the referrer rule', function (string $name, string $input, ?string $expected) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => $name, 'props' => ['href' => $input]]]), 'v=3&a=1&om=1&dl=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['evt'])->toBe(['name' => $name, 'props' => $expected === null ? [] : ['href' => $expected]]);
+})->with(['outbound_click', 'download_click'])->with(trackerReferrerFixtureCases());
+
+it('cuts a same-site href path at its first query mark or fragment', function (string $input, ?string $expected) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => 'download_click', 'props' => ['href' => $input]]]), 'v=3&a=1&dl=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['evt']['props'])->toBe($expected === null ? [] : ['href' => $expected]);
+})->with([
+    'query' => ['/files/report.pdf?token=abc', '/files/report.pdf'],
+    'fragment' => ['/files/report.pdf#page=2', '/files/report.pdf'],
+    'plain' => ['/files/report.pdf', '/files/report.pdf'],
+    'relative' => ['files/report.pdf?token=abc', null],
+    'backslash' => ['/\\evil.example/x', null],
+    'javascript' => ['javascript:alert(1)', null],
+]);
+
+it('reduces a url held by any custom event prop, keeping other props as sent', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => 'share', 'props' => [
+        'target' => 'https://user:pw@Share.Example/post?ref=abc#top',
+        'url' => '/page?secret=1',
+        'link' => '//cdn.example/x?token=1',
+        'via' => 'copy ?q=1',
+        'count' => 3,
+    ]]]), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['evt']['props'])->toBe([
+        'target' => 'https://share.example/post',
+        'url' => '/page',
+        'via' => 'copy ?q=1',
+        'count' => 3,
+    ]);
+});
+
+it('treats a custom prop with a leading scheme as a url: http(s) reduced, other schemes dropped', function (string $input, ?string $expected) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'event', 'evt' => ['name' => 'share', 'props' => ['target' => $input]]]), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['evt']['props'])->toBe($expected === null ? [] : ['target' => $expected]);
+})->with([
+    'mailto' => ['mailto:a@b.example?subject=x', null],
+    'mailto uppercase' => ['MAILTO:a@b.example', null],
+    'tel' => ['tel:+31201234567', null],
+    'javascript' => ['javascript:alert(1)', null],
+    'data' => ['data:text/html,<b>x</b>', null],
+    'ftp bare' => ['ftp:files.example/x', null],
+    'ftp slashes' => ['ftp://files.example/x?token=1', null],
+    'https without slashes' => ['https:host.example/x?q=1', null],
+    'http without slashes' => ['HTTP:host.example/x', null],
+    'https reduced' => ['HTTPS://Share.Example/post?ref=abc#top', 'https://share.example/post'],
+    'leading whitespace' => [" \tmailto:a@b.example", null],
+    'other scheme with slashes' => ['custom-app://open?id=1', null],
+    'protocol relative' => ['//cdn.example/x', null],
+    'label with colon' => ['label: x', 'label: x'],
+    'clock time' => ['10:30', '10:30'],
+    'note token' => ['note:abc', 'note:abc'],
+    'scheme later in text' => ['see https://example.com', 'see https://example.com'],
+    'plain text' => ['hello', 'hello'],
+]);
+
 it('drops a tier zero exit instead of counting it as a load, still answering 204', function (string $cookie) {
     trackerBoot();
     Queue::fake();

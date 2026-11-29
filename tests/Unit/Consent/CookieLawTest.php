@@ -7,11 +7,29 @@ use ThreeOhEight\Fulmo\Consent\CookieLaw;
 const COOKIE_LAW_EEA = [
     'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'FI', 'FR', 'DE', 'GR', 'HU', 'IS', 'IE',
     'IT', 'LV', 'LI', 'LT', 'LU', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE',
+    // EU outermost regions with their own ISO code, and Åland.
+    'GP', 'MQ', 'GF', 'RE', 'YT', 'MF', 'AX',
 ];
 
-it('names a law for exactly the 29 EEA countries (Estonia excluded)', function () {
-    expect(COOKIE_LAW_EEA)->toHaveCount(29)
+it('names a law for exactly the 29 EEA countries (Estonia excluded) and the 7 EU regions with their own code', function () {
+    expect(COOKIE_LAW_EEA)->toHaveCount(36)
         ->and(array_keys(CookieLaw::NAMES))->toEqualCanonicalizing(COOKIE_LAW_EEA);
+});
+
+it('gives the French outermost regions the French rule and Åland the Finnish one', function () {
+    foreach (['GP', 'MQ', 'GF', 'RE', 'YT', 'MF'] as $code) {
+        expect(CookieLaw::NAMES[$code])->toBe(CookieLaw::NAMES['FR']);
+    }
+
+    expect(CookieLaw::NAMES['AX'])->toBe(CookieLaw::NAMES['FI']);
+});
+
+it('keeps its keys in alphabetical order', function () {
+    $keys = array_keys(CookieLaw::NAMES);
+    $sorted = $keys;
+    sort($sorted);
+
+    expect($keys)->toBe($sorted);
 });
 
 it('has no label for Estonia', function () {
@@ -56,5 +74,7 @@ it('returns null for a null, empty, unknown or non-EEA country', function (?stri
     'us' => ['US'],
     'gb' => ['GB'],
     'ch' => ['CH'],
+    'saint barthelemy' => ['BL'],
+    'saint pierre and miquelon' => ['PM'],
     'too long' => ['NLD'],
 ]);
