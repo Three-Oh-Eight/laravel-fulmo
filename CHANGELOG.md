@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-11-29
+
 ### Fixed
 
 - `POST {prefix}/sr` forwards a replay end chunk (`is_end` true) with an empty `events` list, so Fulmo can complete the session from the tracker's own end flag. A replay chunk that is not the end, and an empty heatmap or form analytics body, are still dropped.
@@ -152,7 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.1...v0.5.2
 [0.5.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.1...v0.3.0
