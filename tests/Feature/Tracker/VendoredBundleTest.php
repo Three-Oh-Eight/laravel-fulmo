@@ -16,7 +16,7 @@ function vendoredBundleNote(): array
     $note = [];
 
     foreach (file(dirname(__DIR__, 3).'/public/VERSION', FILE_IGNORE_NEW_LINES) ?: [] as $line) {
-        if (preg_match('/^(version|source|sha256|bytes|vendored|perf-sha256|perf-bytes|heatmap-sha256|heatmap-bytes|forms-sha256|forms-bytes|replay-sha256|replay-bytes):\s*(.+)$/', $line, $m) === 1) {
+        if (preg_match('/^(version|source|sha256|bytes|vendored|perf-sha256|perf-bytes|track-sha256|track-bytes|heatmap-sha256|heatmap-bytes|forms-sha256|forms-bytes|replay-sha256|replay-bytes):\s*(.+)$/', $line, $m) === 1) {
             $note[$m[1]] = trim($m[2]);
         }
     }
@@ -46,13 +46,14 @@ it('records the sha256 and byte size of the vendored performance module', functi
         ->and(filesize($module))->toBe((int) vendoredBundleNote()['perf-bytes']);
 });
 
-it('records the sha256 and byte size of each vendored recording script', function (string $key, string $file) {
+it('records the sha256 and byte size of the vendored tracker and each recording script', function (string $key, string $file) {
     $script = dirname(__DIR__, 3).'/public/'.$file;
 
     expect(vendoredBundleNote())->toHaveKeys([$key.'-sha256', $key.'-bytes'])
         ->and(hash_file('sha256', $script))->toBe(vendoredBundleNote()[$key.'-sha256'])
         ->and(filesize($script))->toBe((int) vendoredBundleNote()[$key.'-bytes']);
 })->with([
+    'track' => ['track', 'fulmo-track.min.js'],
     'heatmap' => ['heatmap', 'fulmo-heatmap.min.js'],
     'forms' => ['forms', 'fulmo-forms.min.js'],
     'replay' => ['replay', 'fulmo-replay.min.js'],
@@ -91,18 +92,20 @@ it('ships a consent bundle that exposes grantedAtLoad for the performance gate',
         ->toContain('__fulmoChoiceOnPage');
 });
 
-it('publishes the consent bundle and VERSION but never the gated performance module', function () {
+it('publishes the consent bundle and VERSION but never the route-served performance module or tracker', function () {
     $sources = array_map(
         fn (string $path): string => basename($path),
         array_keys(ServiceProvider::pathsToPublish(FulmoServiceProvider::class, 'fulmo-assets')),
     );
 
     expect($sources)->toEqualCanonicalizing(['fulmo-consent.min.js', 'VERSION'])
-        ->not->toContain('fulmo-perf.min.js');
+        ->not->toContain('fulmo-perf.min.js')
+        ->not->toContain('fulmo-track.min.js');
 
     trackerBoot(['fulmo-forwarder.performance.enabled' => true]);
 
     $this->get('/fulmo/perf.js')->assertOk();
+    $this->get('/fulmo/track.js')->assertOk();
 });
 
 it('starts the version line with a semver', function () {

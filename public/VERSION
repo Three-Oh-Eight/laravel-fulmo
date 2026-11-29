@@ -27,5 +27,14 @@ forms-bytes:    6642
 replay-sha256:  7a56fe66b1bf54594fe1b0d653b2e3ae81f0efff711e5adb3c858844a30ffecd
 replay-bytes:   207021
 
+fulmo-track.min.js: the Fulmo tracker, Fulmo public/js/dist/track.min.js at Fulmo commit 1ed2883
+(the minified build of public/js/track.js, the source of https://fulmo.io/js/track.js; its
+content version there was b16c6aabde13), vendored unmodified. Served by GET {prefix}/track.js
+while the tracker is on and script_url is unset; the inline loader of <x-fulmo::tracker />
+injects it after the Analytics grant. It is not part of the fulmo-assets publish tag.
+
+track-sha256: da7abd8b5f34054907a4113842c92bffc0ddbc28cb965e5b747bc27194b1410f
+track-bytes:  17470
+
 Replace a file and update this note together; tests/Feature/Tracker/VendoredBundleTest.php
 checks that each file's sha256 and size match the ones recorded here.

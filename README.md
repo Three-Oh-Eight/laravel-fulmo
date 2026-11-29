@@ -69,6 +69,7 @@ Fulmo::routes();
 |------|----------------|---------|
 | `fulmo.event` | `POST {prefix}/e` | Tracker beacon |
 | `fulmo.config` | `GET {prefix}/config` | Configuration for `track.js` and the banner |
+| `fulmo.track` | `GET {prefix}/track.js` | The bundled `track.js`, while the tracker is on |
 | `fulmo.consent.config` | `GET {consent_prefix}/config` | Banner configuration, resolved per visitor geo |
 | `fulmo.consent.log` | `POST {consent_prefix}/consent-log` | Consent proof from the banner |
 
@@ -114,13 +115,13 @@ All keys live in `config/fulmo-forwarder.php`.
 |-----|---------|---------|
 | `enabled` | `env('FULMO_TRACKER_ENABLED', false)` | Tracker switch. Gates the beacon route (404 when off), the inline loader that injects `track.js` and `Fulmo::cspSources()`. The consent side has its own switch, `consent.enabled`. |
 | `site` | `env('FULMO_TRACKER_SITE', '')` | Host only, no scheme. The tag's `data-site` and the only `s` a beacon or consent proof may carry. |
-| `script_url` | `https://fulmo.io/js/track.js` | Fulmo's `track.js`, injected only after the visitor grants Analytics, with `?v=` and its content version, see [The track.js version](#the-trackjs-version). |
+| `script_url` | `null` | The `track.js` injected after the visitor grants Analytics. `null` (or empty) injects the copy this package ships, first-party at `GET {prefix}/track.js` with `?v=` and its content hash. Set a URL such as `https://fulmo.io/js/track.js` to inject an external `track.js` instead, see [The track.js version](#the-trackjs-version). |
 
 ### `script_version`
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `enabled` | `env('FULMO_SCRIPT_VERSION_ENABLED', true)` | Appends `?v=` with `track.js`'s content version to the injected URL. `false` injects `script_url` as configured and never asks Fulmo. |
+| `enabled` | `env('FULMO_SCRIPT_VERSION_ENABLED', true)` | Only for an external `script_url`: appends `?v=` with `track.js`'s content version as Fulmo publishes it. `false` injects `script_url` as configured and never asks Fulmo. The bundled `track.js` ignores this block. |
 | `ttl` | `600` | Seconds a fetched version is kept before it is checked again. |
 | `url` | `null` | Where the version is published. `null` means `script_url` without its query plus `.version`, so `https://fulmo.io/js/track.js.version`. |
 
@@ -249,7 +250,7 @@ Place the component in the `<head>` of every visitor layout:
 <x-fulmo::tracker />
 ```
 
-It renders the consent bundle tag (`/vendor/fulmo/fulmo-consent.min.js?v={version}`, from `Fulmo::consentScriptUrl()`) and an inline loader that injects `track.js` only after the visitor grants the Analytics category. The bundle tag renders while `consent.enabled` is true, whether the tracker is on or not; the loader renders while `enabled` is true and a site and script URL are set, and without the bundle it never injects `track.js`. With both switches off nothing renders. Both script tags carry the nonce when one is configured.
+It renders the consent bundle tag (`/vendor/fulmo/fulmo-consent.min.js?v={version}`, from `Fulmo::consentScriptUrl()`) and an inline loader that injects `track.js` only after the visitor grants the Analytics category. The bundle tag renders while `consent.enabled` is true, whether the tracker is on or not; the loader renders while `enabled` is true and a site is set, and without the bundle it never injects `track.js`. With both switches off nothing renders. Both script tags carry the nonce when one is configured.
 
 ### Versioned asset URLs
 
@@ -257,13 +258,16 @@ Every URL the package emits for a file it ships carries `?v=` and a content vers
 
 - The consent bundle (`Fulmo::consentScriptUrl()`) is versioned by the copy published in your public path, the file your web server really serves. Republish after an upgrade (`php artisan vendor:publish --tag=fulmo-assets --force`) and the URL follows; while nothing is published the URL has no `?v=`.
 - The performance module (`Fulmo::performanceScriptUrl()`, the `data-perf` value) is versioned by the vendored `public/fulmo-perf.min.js`.
-- The external `track.js` (`Fulmo::trackerScriptUrl()`) is versioned by Fulmo, see below.
+- The bundled `track.js` (`Fulmo::trackerScriptUrl()` while `script_url` is `null`, served at `GET {prefix}/track.js`) is versioned by the vendored `public/fulmo-track.min.js`, like the performance module. It is served from the package, not published, so a `composer update` is all it takes.
+- An external `track.js` (`script_url` set) is versioned by Fulmo, see below.
 
 Each shipped file is hashed once per process (`Fulmo::assetVersion($path)`). Under Octane or another long-running worker, restart the workers after republishing, as on any deploy.
 
 ### The track.js version
 
-`track.js` lives on Fulmo, which serves it with a one year max-age behind a CDN, and it changes without a package release. Fulmo therefore publishes the script's content version next to it, at `{script_url}.version` (`https://fulmo.io/js/track.js.version`), as `{"version":"0123456789ab"}` with a short max-age. The loader injects `https://fulmo.io/js/track.js?v=0123456789ab`, so a new `track.js` reaches browsers and the CDN within `script_version.ttl` seconds, with no release and nothing to do on your site.
+This section applies only when `script_url` points at an external `track.js`. The bundled copy changes with a package release (its `public/VERSION` names the Fulmo commit it was built from) and is versioned by its content hash.
+
+An external `track.js` lives on Fulmo, which serves it with a one year max-age behind a CDN, and it changes without a package release. Fulmo therefore publishes the script's content version next to it, at `{script_url}.version` (`https://fulmo.io/js/track.js.version`), as `{"version":"0123456789ab"}` with a short max-age. The loader injects `https://fulmo.io/js/track.js?v=0123456789ab`, so a new `track.js` reaches browsers and the CDN within `script_version.ttl` seconds, with no release and nothing to do on your site.
 
 - Rendering never waits for Fulmo. The version is read from your app cache; when the entry is older than `script_version.ttl` (default 10 minutes), the page renders with the last known version and one refresh runs after the response (Laravel's `defer()`), behind a cache lock so concurrent requests never stampede Fulmo, with a 2 second timeout.
 - A timeout, a 5xx or an unusable answer keeps the last known version (kept without expiry) and is retried after at most a minute. Without a known version, the URL is used bare.
@@ -282,7 +286,7 @@ Set `csp_nonce` to a callable or a class name. It is resolved from the container
 'csp_nonce' => App\Support\CspNonce::class,
 ```
 
-`Fulmo::cspSources()` returns the origins your policy must allow for a directive. For `script-src` it returns the exact `track.js` URL while the tracker is enabled, and an empty list otherwise or for any other directive:
+`Fulmo::cspSources()` returns the origins your policy must allow for a directive. For `script-src` it returns the exact `track.js` URL while the tracker is enabled with an external `script_url`, and an empty list otherwise (the bundled `track.js` is same-origin, so `'self'` covers it) or for any other directive:
 
 ```php
 $scriptSrc = ["'self'", ...Fulmo::cspSources('script-src')];

@@ -14,10 +14,12 @@ use Illuminate\Support\Facades\Http;
 use Throwable;
 
 /**
- * The content version of Fulmo's track.js, learned over HTTP.
+ * The content version of an external track.js (script_url set), learned
+ * over HTTP. The bundled copy (script_url unset) never comes here: it is
+ * versioned by its content hash (Fulmo::trackerScriptUrl()).
  *
- * track.js lives on Fulmo, not in this package, and Fulmo serves it with a
- * one year max-age behind a CDN, so the loader must carry a version that
+ * An external track.js lives on Fulmo, which serves it with a one year
+ * max-age behind a CDN, so the loader must carry a version that
  * changes with its content. Fulmo publishes it next to the script, at
  * {script_url}.version (or fulmo-forwarder.script_version.url), as
  * {"version":"<content hash>"} with a short max-age.

@@ -10,9 +10,10 @@ use Illuminate\Support\Facades\Facade;
  * @method static bool enabled() Whether the tracker is on (FULMO_TRACKER_ENABLED); gates the beacon route.
  * @method static bool consentEnabled() Whether the consent banner and its routes are on (FULMO_CONSENT_ENABLED).
  * @method static string site()
- * @method static string scriptUrl()
- * @method static string trackerScriptUrl() scriptUrl() with ?v= (track.js's content version as Fulmo publishes it) when one is known.
- * @method static bool trackerEnabled() enabled() plus a site and a script URL; renders the loader, decides cspSources().
+ * @method static bool usesBundledTracker() Whether script_url is unset, so the loader injects the bundled GET {prefix}/track.js.
+ * @method static string scriptUrl() The bare track.js URL: script_url, else {prefix}/track.js.
+ * @method static string trackerScriptUrl() scriptUrl() with ?v= (the bundled file's content hash, or the version Fulmo publishes for an external script_url) when one is known.
+ * @method static bool trackerEnabled() enabled() plus a site; renders the loader, decides cspSources().
  * @method static bool performanceEnabled()
  * @method static bool recordingEnabled(\ThreeOhEight\Fulmo\Recording\Recording $recording) The tracker plus that feature's enabled switch; gates POST {prefix}/hm|fa|sr.
  * @method static int recordingMaxBodyBytes(\ThreeOhEight\Fulmo\Recording\Recording $recording) The feature's max_body_bytes, else its default.

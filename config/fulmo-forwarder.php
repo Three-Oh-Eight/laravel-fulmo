@@ -13,8 +13,11 @@ return [
     | that injects track.js and its CSP source. The consent banner and its
     | routes do not depend on it (consent.enabled switches those). site
     | is the tag's data-site (host only, no scheme) and the only `s` a beacon
-    | or consent-log POST may carry. script_url is Fulmo's track.js, injected
-    | only after the visitor grants Analytics.
+    | or consent-log POST may carry. track.js is injected only after the
+    | visitor grants Analytics. With script_url null it is the copy this
+    | package ships, served first-party at GET {prefix}/track.js with ?v=
+    | and its content hash; set script_url (for example
+    | https://fulmo.io/js/track.js) to inject an external track.js instead.
     |
     */
 
@@ -22,20 +25,22 @@ return [
 
     'site' => trim((string) env('FULMO_TRACKER_SITE', '')),
 
-    'script_url' => 'https://fulmo.io/js/track.js',
+    'script_url' => null,
 
     /*
     |--------------------------------------------------------------------------
     | Script version
     |--------------------------------------------------------------------------
     |
-    | Fulmo serves track.js with a one year max-age, so the loader appends
-    | ?v= with the script's content version, which Fulmo publishes as
-    | {"version":"..."} at the script URL plus ".version" (or at url). The
-    | version is kept in the app cache for ttl seconds and refreshed after
-    | the response, never inline; on a failure the last known version stays,
-    | and without one (or after a 404) the script URL is used bare.
-    | enabled false always uses the bare script URL.
+    | Only for an external script_url; the bundled track.js is versioned by
+    | its content hash and never asks Fulmo. Fulmo serves track.js with a
+    | one year max-age, so the loader appends ?v= with the script's content
+    | version, which Fulmo publishes as {"version":"..."} at the script URL
+    | plus ".version" (or at url). The version is kept in the app cache for
+    | ttl seconds and refreshed after the response, never inline; on a
+    | failure the last known version stays, and without one (or after a
+    | 404) the script URL is used bare. enabled false always uses the bare
+    | script URL.
     |
     */
 

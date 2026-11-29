@@ -6,7 +6,7 @@
     build) and boots itself from the consent config route, whose answer follows
     the visitor's geo (ConsentStrategy). The bundle renders while the consent
     side is on (consent.enabled), whether the tracker is on or not; the loader
-    only while the tracker is (enabled, plus a site and a script url), and it
+    only while the tracker is (enabled, plus a site), and it
     waits for the bundle, so without the bundle it never injects track.js.
     track.js keeps a session id in localStorage (fulmo_sid) and sends a load
     beacon, so it is never a plain <script src> tag: this inline loader
@@ -32,12 +32,13 @@
     visitor has granted Analytics and Recordings. No loader code here;
     nothing is rendered for a feature that is off.
 
-    Both shipped files are referenced with ?v= and their content version
-    (Fulmo::consentScriptUrl(), Fulmo::performanceScriptUrl()), so a new
-    release is fetched at once despite long static-file caching. track.js
-    itself lives on Fulmo; its ?v= is the version Fulmo publishes at
-    {script_url}.version (Fulmo::trackerScriptUrl(), ScriptVersion), read
-    from the app cache and refreshed after the response, never inline.
+    Every shipped file is referenced with ?v= and its content version
+    (Fulmo::consentScriptUrl(), Fulmo::performanceScriptUrl(),
+    Fulmo::trackerScriptUrl()), so a new release is fetched at once despite
+    long static-file caching. track.js is the bundled copy at GET
+    {prefix}/track.js unless script_url names an external one; then its ?v=
+    is the version Fulmo publishes at {script_url}.version (ScriptVersion),
+    read from the app cache and refreshed after the response, never inline.
 --}}
 @php($fulmo = app(\ThreeOhEight\Fulmo\Fulmo::class))
 @if ($fulmo->consentEnabled() || $fulmo->trackerEnabled())

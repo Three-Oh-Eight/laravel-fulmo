@@ -21,6 +21,7 @@ use ThreeOhEight\Fulmo\Http\Controllers\PerformanceScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\RecordingController;
 use ThreeOhEight\Fulmo\Http\Controllers\RecordingScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerController;
+use ThreeOhEight\Fulmo\Http\Controllers\TrackerScriptController;
 use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
 use ThreeOhEight\Fulmo\Http\Middleware\RejectOversizedBody;
 use ThreeOhEight\Fulmo\Recording\Recording;
@@ -39,6 +40,9 @@ class Fulmo
 
     /** Where the fulmo-assets tag publishes the consent bundle, relative to the public path and the site root. */
     public const string CONSENT_SCRIPT_PATH = 'vendor/fulmo/fulmo-consent.min.js';
+
+    /** The route path of the bundled track.js relative to the tracker prefix. */
+    public const string TRACKER_SCRIPT_PATH = 'track.js';
 
     /** The query parameter that carries a shipped file's content version. */
     public const string VERSION_QUERY = 'v';
@@ -82,24 +86,45 @@ class Fulmo
         return trim((string) config('fulmo-forwarder.site', ''));
     }
 
+    /**
+     * Whether the loader injects the track.js this package ships (GET
+     * {prefix}/track.js, public/fulmo-track.min.js): script_url is null or
+     * empty, the default.
+     */
+    public function usesBundledTracker(): bool
+    {
+        return trim((string) config('fulmo-forwarder.script_url', '')) === '';
+    }
+
+    /**
+     * The bare track.js URL: script_url when set (an external track.js, for
+     * example https://fulmo.io/js/track.js), else the same-origin path of
+     * GET {prefix}/track.js.
+     */
     public function scriptUrl(): string
     {
+        if ($this->usesBundledTracker()) {
+            return $this->trackerBase().'/'.self::TRACKER_SCRIPT_PATH;
+        }
+
         return trim((string) config('fulmo-forwarder.script_url', ''));
     }
 
     /**
-     * The track.js URL the loader injects: scriptUrl() with ?v= and the
-     * script's content version as Fulmo publishes it (ScriptVersion, read
-     * from the app cache, refreshed after the response), so a new track.js
-     * is fetched at once despite its one year max-age. The bare scriptUrl()
-     * while no version is known or script_version.enabled is off.
+     * The track.js URL the loader injects, always with ?v= once a version is
+     * known. The bundled copy carries the content version of the vendored
+     * file, like the performance and recording scripts. An external
+     * script_url carries the version Fulmo publishes at {script_url}.version
+     * (ScriptVersion, read from the app cache, refreshed after the response),
+     * so a new track.js is fetched at once despite its one year max-age; it
+     * is bare while no version is known or script_version.enabled is off.
      */
     public function trackerScriptUrl(): string
     {
         $url = $this->scriptUrl();
 
-        if ($url === '') {
-            return '';
+        if ($this->usesBundledTracker()) {
+            return $this->versionedUrl($url, TrackerScriptController::FILE);
         }
 
         $version = $this->app->make(ScriptVersion::class)->current($url);
@@ -120,11 +145,12 @@ class Fulmo
 
     /**
      * Whether the inline loader renders and may inject track.js: enabled()
-     * plus a site and a script URL. It also decides cspSources().
+     * plus a site (scriptUrl() always has a value). It also decides
+     * cspSources().
      */
     public function trackerEnabled(): bool
     {
-        return $this->enabled() && $this->site() !== '' && $this->scriptUrl() !== '';
+        return $this->enabled() && $this->site() !== '';
     }
 
     /** Whether performance monitoring is switched on (fulmo-forwarder.performance.enabled, FULMO_PERFORMANCE_ENABLED). */
@@ -250,6 +276,7 @@ class Fulmo
      * stripped from them. EnsureEnabled and RejectOversizedBody run first:
      * the consent routes answer while consentEnabled(), the beacon while
      * enabled() (the tracker), and GET {prefix}/config while either is on.
+     * GET {prefix}/track.js serves the bundled tracker while enabled() is on.
      * GET {prefix}/perf.js serves the performance module while enabled() and
      * performanceEnabled() are both on. POST {prefix}/hm, {prefix}/fa and
      * {prefix}/sr (routes fulmo.heatmap, fulmo.forms, fulmo.replay) take the
@@ -289,6 +316,11 @@ class Fulmo
                         'throttle:'.self::CONSENT_CONFIG_LIMITER,
                     ])
                     ->name('config');
+
+                Route::get(self::TRACKER_SCRIPT_PATH, TrackerScriptController::class)
+                    ->middleware(EnsureEnabled::class.':'.EnsureEnabled::TRACKER)
+                    ->withoutMiddleware($without)
+                    ->name('track');
 
                 Route::get('perf.js', PerformanceScriptController::class)
                     ->middleware(EnsureEnabled::class.':'.EnsureEnabled::TRACKER)
@@ -370,15 +402,15 @@ class Fulmo
 
     /**
      * Origins the app's Content-Security-Policy must allow for one directive:
-     * the exact track.js URL in script-src while the tracker is enabled,
-     * nothing otherwise. Its requests go to this origin, which connect-src
-     * 'self' already covers; the consent bundle is served from this origin.
+     * the exact track.js URL in script-src while the tracker is enabled with
+     * an external script_url, nothing otherwise. The bundled track.js, the
+     * consent bundle and every beacon use this origin, which 'self' covers.
      *
      * @return list<string>
      */
     public function cspSources(string $directive = 'script-src'): array
     {
-        if ($directive !== 'script-src' || ! $this->trackerEnabled()) {
+        if ($directive !== 'script-src' || ! $this->trackerEnabled() || $this->usesBundledTracker()) {
             return [];
         }
 

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The package ships Fulmo's `track.js` (`public/fulmo-track.min.js`, Fulmo's `public/js/dist/track.min.js`, recorded in `public/VERSION`) and serves it first-party at `GET {prefix}/track.js` (route `fulmo.track`, 404 while the tracker is off), with the same `?v=` caching as `perf.js` and the recording scripts: a year as immutable under its own content hash, five minutes otherwise. It is not published; nothing to republish after an upgrade.
+- `Fulmo::usesBundledTracker()`.
+
+### Changed
+
+- `script_url` defaults to `null`, which injects the bundled `track.js` as `/{prefix}/track.js?v={first 12 hex of its sha256}` (`Fulmo::trackerScriptUrl()`); `null` or an empty value no longer hides the loader, `enabled` and `site` decide that. Set `script_url` (for example `https://fulmo.io/js/track.js`) to keep injecting an external `track.js`, versioned through `script_version` as before. A published config with `'script_url' => 'https://fulmo.io/js/track.js'` keeps the old behaviour until you set it to `null`.
+- `script_version` only applies to an external `script_url`; the bundled copy is never looked up on Fulmo.
+- `Fulmo::cspSources('script-src')` is empty for the bundled `track.js` (`'self'` covers it) and still the exact external URL otherwise.
+
 ## [0.6.0] - 2026-11-29
 
 ### Added

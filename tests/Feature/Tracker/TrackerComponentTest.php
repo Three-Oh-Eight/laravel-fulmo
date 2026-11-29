@@ -165,15 +165,12 @@ it('renders the loader but no bundle while only the consent side is disabled', f
         ->and(trackerLoader($html))->not->toBeNull();
 });
 
-it('renders the bundle but no loader without a site or a script url', function (array $config) {
-    $html = trackerRender($config);
+it('renders the bundle but no loader without a site', function () {
+    $html = trackerRender(['fulmo-forwarder.site' => '']);
 
     expect(trackerConsentTag($html))->not->toBeNull()
         ->and($html)->not->toContain('data-fulmo-tracker');
-})->with([
-    'no site' => [['fulmo-forwarder.site' => '']],
-    'no script url' => [['fulmo-forwarder.script_url' => '']],
-]);
+});
 
 it('puts a callable nonce on both script tags', function () {
     $html = trackerRender(['fulmo-forwarder.csp_nonce' => fn (): string => 'abc123']);
