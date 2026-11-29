@@ -19,12 +19,14 @@ use ThreeOhEight\Fulmo\Consent\ConsentGeo;
  * The tier and flags are resolved here exactly as the consent config resolves
  * them (ConsentFlags: the stored choice, else the strategy default, GPC
  * capping a US visitor at 1, capped by the categories this site offers and
- * consent.max_tier), never taken from the body. Tier 0 collapses every type
- * but 404 to a bare `load` with the country but no subdivision; URL,
+ * consent.max_tier), never taken from the body. Tier 0 drops an `exit` and
+ * collapses every other type but 404 to a bare `load` with the country but
+ * no subdivision; URL,
  * referrer, client and session data, the region, the tracker id and the `q`
  * search term need tier 1; query strings with UTM keys and the `utm` object
  * need tier 2. The `url` never carries its fragment, nor `utm_*` query keys
- * unless `utm` is granted. An outbound click and an exit's `exit_url` need
+ * unless `utm` is granted. The `path` never carries a query or fragment, and
+ * the `ref` is reduced to `scheme://host[:port]path` (referrer()). An outbound click and an exit's `exit_url` need
  * `om`, a download click `dl`, a scroll depth event `sd`. A `perf` beacon needs tier 1 and
  * fulmo-forwarder.performance.enabled, else it is dropped (see performance()).
  *
@@ -124,6 +126,11 @@ final class EventBuilder
             return $this->performance($payload, $tier, $flags, $geo, $gpc, $ts, $receivedAt);
         }
 
+        // A tier 0 exit is dropped: collapsed to a `load` it would count a second page view.
+        if ($tier === 0 && $type === 'exit') {
+            return null;
+        }
+
         if ($tier === 0 && $type !== '404') {
             $type = 'load';
         }
@@ -139,7 +146,7 @@ final class EventBuilder
             return null;
         }
 
-        $path = $this->string($payload['path'] ?? null, 1024) ?? '/';
+        $path = $this->path($payload['path'] ?? null);
 
         $event = [
             'endpoint' => '/e',
@@ -178,7 +185,7 @@ final class EventBuilder
 
             $event += array_filter([
                 'url' => $this->url($payload['url'] ?? null, $flags['utm'] === 1) ?? $path,
-                'ref' => $this->string($ref, 2048) ?? '',
+                'ref' => $this->referrer($ref) ?? '',
                 'sid' => $sid,
                 'browser' => $this->string($payload['browser'] ?? null, 64),
                 'browser_version' => $this->string($payload['browser_version'] ?? null, 32),
@@ -244,7 +251,7 @@ final class EventBuilder
             'tier' => $tier,
             'type' => 'perf',
             'ts' => $ts,
-            'path' => $this->string($payload['path'] ?? null, 1024) ?? '/',
+            'path' => $this->path($payload['path'] ?? null),
             'received_at' => $receivedAt->format('Y-m-d\TH:i:s.v\Z'),
             'country' => $geo->country,
             'region' => $geo->region,
@@ -302,6 +309,94 @@ final class EventBuilder
     private function string(mixed $value, int $max): ?string
     {
         return is_string($value) ? mb_substr(mb_scrub($value, 'UTF-8'), 0, $max) : null;
+    }
+
+    /**
+     * The beacon's `path` cut at its first `?` or `#` (no query, no
+     * fragment), scrubbed to UTF-8 and cut to 1024 characters; `/` when the
+     * beacon has no string path or nothing is left after the cut (as Fulmo
+     * maps an empty path to `/`).
+     */
+    private function path(mixed $value): string
+    {
+        if (! is_string($value)) {
+            return '/';
+        }
+
+        $value = mb_scrub($value, 'UTF-8');
+        $path = mb_substr(substr($value, 0, strcspn($value, '?#')), 0, 1024);
+
+        return $path === '' ? '/' : $path;
+    }
+
+    /**
+     * A beacon's referrer reduced to `scheme://host[:port]path`, cut at 2048
+     * bytes, or null. The rules are Fulmo's (WebhookController::sourceReferrer()),
+     * pinned in Fulmo's `tests/fixtures/referrer_normalisation.json`:
+     *  1. a string, trimmed of ASCII space, tab, CR and LF; empty is null;
+     *  2. any backslash, ASCII whitespace or control character, or non-ASCII
+     *     byte left anywhere is null (browsers read `\` as `/`, so a
+     *     backslash could plant a fake host);
+     *  3. the scheme is `http` or `https` plus `://`, case-insensitive;
+     *  4. the authority runs to the first `/`, `?` or `#`; userinfo up to the
+     *     last `@` is dropped;
+     *  5. the host is a bracketed IPv6 literal or 1 to 253 of `a-z0-9._-`
+     *     with no empty label but one optional trailing dot, lowercased;
+     *  6. an optional port of 1 to 5 digits valued 1 to 65535, written back
+     *     without leading zeros; an empty port is null;
+     *  7. the path is kept as sent, query and fragment are dropped.
+     */
+    private function referrer(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value, " \t\r\n");
+
+        if ($value === '' || str_contains($value, '\\') || preg_match('/[^\x21-\x7E]/', $value) === 1) {
+            return null;
+        }
+
+        if (preg_match('#^(https?)://#i', $value, $schemeMatch) !== 1) {
+            return null;
+        }
+
+        $scheme = strtolower($schemeMatch[1]);
+        $rest = substr($value, strlen($schemeMatch[0]));
+
+        $authorityLength = strcspn($rest, '/?#');
+        $authority = substr($rest, 0, $authorityLength);
+        $tail = substr($rest, $authorityLength);
+        $path = substr($tail, 0, strcspn($tail, '?#'));
+
+        $userinfoEnd = strrpos($authority, '@');
+        $hostPort = $userinfoEnd === false ? $authority : substr($authority, $userinfoEnd + 1);
+
+        if (preg_match('/^(?<host>\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::(?<port>[0-9]{1,5}))?$/iD', $hostPort, $hostMatch) !== 1) {
+            return null;
+        }
+
+        $host = strtolower($hostMatch['host']);
+
+        if (! str_starts_with($host, '[')
+            && (strlen($host) > 253 || preg_match('/^[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?$/D', $host) !== 1)) {
+            return null;
+        }
+
+        $portSuffix = '';
+
+        if (($hostMatch['port'] ?? '') !== '') {
+            $port = (int) $hostMatch['port'];
+
+            if ($port < 1 || $port > 65535) {
+                return null;
+            }
+
+            $portSuffix = ":{$port}";
+        }
+
+        return substr("{$scheme}://{$host}{$portSuffix}{$path}", 0, 2048);
     }
 
     private function token(mixed $value, string $pattern): ?string

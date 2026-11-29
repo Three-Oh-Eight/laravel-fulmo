@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A beacon's `ref` (and a 404's `referrer_origin`) is forwarded as `scheme://host[:port]path` only, by the same rules as Fulmo's source webhook: query, fragment and userinfo are dropped, the scheme and host are lowercased, a port loses its leading zeros, and anything that is not a plain ASCII `http` or `https` URL is sent as an empty referrer.
+- A beacon's `path`, on page events and `perf` beacons, is cut at its first `?` or `#` before the 1024 character cut, so it never carries a query string or fragment.
+- A tier 0 `exit` beacon is dropped instead of being forwarded as a `load`, which counted an extra page view (for example when a visitor withdrew consent and then left the page). Tier 0 `load` and `404` beacons are forwarded as before.
+
 ## [0.5.2] - 2026-11-29
 
 ### Fixed
@@ -156,6 +162,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.2...HEAD
 [0.5.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.2.1...v0.3.0

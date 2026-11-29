@@ -456,6 +456,98 @@ it('drops the fragment and campaign keys from the url without utm, keeping other
     expect(trackerQueuedEvent())->toMatchArray(['tier' => 1, 'url' => '/blog/post?page=2&q=term']);
 });
 
+/** @return array<string, array{string, string|null}> */
+function trackerReferrerFixtureCases(): array
+{
+    $cases = json_decode((string) file_get_contents(__DIR__.'/../../fixtures/referrer_normalisation.json'), true, flags: JSON_THROW_ON_ERROR);
+
+    return collect($cases)->mapWithKeys(fn (array $case): array => [$case['name'] => [$case['input'], $case['expected']]])->all();
+}
+
+it('reduces the referrer to scheme, host, port and path as Fulmo does', function (string $input, ?string $expected) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['ref' => $input]), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['ref'])->toBe($expected ?? '');
+})->with(trackerReferrerFixtureCases());
+
+it('reduces a 404 referrer origin by the same rule', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => '404', 'ref' => null, 'referrer_origin' => 'HTTPS://user:pw@WWW.Bing.com:0443/search?q=secret#top']), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['type' => '404', 'ref' => 'https://www.bing.com:443/search']);
+});
+
+it('cuts a referrer at 2048 bytes after dropping its query', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['ref' => 'https://x.example/'.str_repeat('a', 3000).'?token=abc']), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['ref'])->toBe(substr('https://x.example/'.str_repeat('a', 3000), 0, 2048));
+});
+
+it('cuts the path at its first query mark or fragment', function (string $path, string $expected) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['path' => $path]), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['path'])->toBe($expected);
+})->with([
+    'query' => ['/reset?token=abc', '/reset'],
+    'fragment' => ['/blog/post#section', '/blog/post'],
+    'fragment before query' => ['/a#b?token=abc', '/a'],
+    'query before fragment' => ['/a?token=abc#b', '/a'],
+    'encoded marks kept' => ['/a%3Fb%23c', '/a%3Fb%23c'],
+    'plain' => ['/blog/post', '/blog/post'],
+    'only a query' => ['?x', '/'],
+    'only a fragment' => ['#y', '/'],
+]);
+
+it('cuts the path at the query mark before the 1024 cut', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['path' => '/'.str_repeat('a', 2000).'?token=abc']), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['path'])->toBe('/'.str_repeat('a', 1023));
+});
+
+it('cuts the path at its first query mark or fragment at tier zero', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['path' => '/reset?token=abc#frag']))->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['tier' => 0, 'type' => 'load', 'path' => '/reset']);
+});
+
+it('cuts the path of a perf beacon at its first query mark or fragment', function (string $path, string $expected) {
+    trackerBoot(['fulmo-forwarder.performance.enabled' => true]);
+    Queue::fake();
+
+    trackerPost([
+        'type' => 'perf',
+        'v' => 1,
+        'ts' => now()->getTimestampMs(),
+        'path' => $path,
+        'nav' => 'navigate',
+        'lcp' => 1800,
+    ], 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['type' => 'perf', 'path' => $expected]);
+})->with([
+    'query' => ['/reset?token=abc', '/reset'],
+    'fragment' => ['/blog/post#section', '/blog/post'],
+    'only a query' => ['?x', '/'],
+    'only a fragment' => ['#y', '/'],
+]);
+
 it('drops the query mark when only campaign keys were in the url', function () {
     trackerBoot();
     Queue::fake();
@@ -546,6 +638,30 @@ it('sends the exit url only with outbound consent', function (string $cookie, bo
     'om refused' => ['v=3&a=1&om=0', false],
     'om not stated' => ['v=3&a=1', false],
 ]);
+
+it('drops a tier zero exit instead of counting it as a load, still answering 204', function (string $cookie) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'exit', 'exit_reason' => 'pagehide', 'exit_url' => 'https://example.com/next']), $cookie)->assertNoContent();
+
+    Queue::assertNothingPushed();
+})->with([
+    'no cookie' => [''],
+    'rejected' => ['v=3&a=0'],
+]);
+
+it('still forwards a tier zero load and 404', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon())->assertNoContent();
+    trackerPost(trackerBeacon(['type' => 'load']))->assertNoContent();
+    trackerPost(trackerBeacon(['type' => '404', 'ref' => null, 'referrer_origin' => 'https://www.bing.com']))->assertNoContent();
+
+    expect(Queue::pushed(ForwardEvent::class)->map->event->map(fn (array $event): array => [$event['tier'], $event['type']])->all())
+        ->toBe([[0, 'load'], [0, 'load'], [0, '404']]);
+});
 
 it('sends an exit reason only when it is one of the tracker triggers', function () {
     trackerBoot();
