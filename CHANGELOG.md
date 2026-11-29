@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-29
+
 ### Added
 
 - `fulmo-forwarder.consent.minimum_strategy` (env `FULMO_CONSENT_MINIMUM_STRATEGY`, default `null`): a floor under the regional consent strategy, strictness `strict_optin > eu_standard > us_optout > notice_only > default`. `ConsentStrategy::resolve()` returns the stricter of the regional strategy (now `ConsentStrategy::regional()`) and the floor, so the consent config, the default tier, the flags and the beacons all follow it, while `country`, `state`, `region` and `lawLabel` stay the visitor's. An invalid value fails closed to `strict_optin`. Set `eu_standard` for a controller established in the EU/EEA.
@@ -177,7 +179,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.0...v0.5.1
