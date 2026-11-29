@@ -30,10 +30,14 @@ function recordingScriptVersion(Recording $recording): string
     return substr((string) hash_file('sha256', recordingScriptFile($recording)), 0, 12);
 }
 
-/** The recording script tag of one feature, or null. */
-function recordingScriptTag(string $html, Recording $recording): ?string
+/** The inline loader's recordings map, decoded from the rendered page. */
+function recordingLoaderUrls(string $html): array
 {
-    return preg_match('#<script[^>]*src="/fulmo/'.$recording->configKey().'\.js[^"]*"[^>]*></script>#', $html, $m) === 1 ? $m[0] : null;
+    if (preg_match("#var recordings = JSON\.parse\('(.*?)'\);#", $html, $m) !== 1) {
+        return preg_match('#var recordings = (\{.*?\});#', $html, $m) === 1 ? (array) json_decode($m[1], true) : [];
+    }
+
+    return (array) json_decode((string) json_decode('"'.$m[1].'"'), true);
 }
 
 dataset('recordings', [
@@ -100,42 +104,36 @@ it('versions the recording script URL with the content hash of the vendored file
         ->and(recordingScriptVersion($recording))->toMatch('/^[0-9a-f]{12}$/');
 })->with('recordings');
 
-it('renders an inert consent-gated tag for each enabled feature only', function (Recording $recording) {
+it('hands the loader the versioned url of each enabled feature only', function (Recording $recording) {
     $html = recordingScriptRender(['fulmo-forwarder.'.$recording->configKey().'.enabled' => true]);
-    $tag = recordingScriptTag($html, $recording);
 
-    expect($tag)->not->toBeNull()
-        ->toContain('type="text/plain"')
-        ->toContain('data-consent="a rec"')
-        ->toContain('src="'.Fulmo::recordingScriptUrl($recording).'"')
-        ->toContain('data-base="/fulmo"')
-        ->toContain('data-site="'.TRACKER_SITE.'"')
-        ->not->toContain('nonce=')
-        ->and(substr_count($html, 'data-consent="a rec"'))->toBe(1);
-
-    foreach (Recording::cases() as $other) {
-        if ($other !== $recording) {
-            expect(recordingScriptTag($html, $other))->toBeNull();
-        }
-    }
+    expect(recordingLoaderUrls($html))->toBe([$recording->configKey() => Fulmo::recordingScriptUrl($recording)])
+        ->and(Fulmo::recordingScriptUrls())->toBe([$recording->configKey() => Fulmo::recordingScriptUrl($recording)])
+        ->and(substr_count($html, $recording->configKey().'.js?v='.recordingScriptVersion($recording)))->toBe(1)
+        ->and($html)->toContain('choices.rec === true')
+        ->not->toContain('text/plain')
+        ->not->toMatch('#<script[^>]*src="/fulmo/#');
 })->with('recordings');
 
-it('renders all three tags when all three features are on', function () {
+it('hands the loader all three urls when all three features are on', function () {
     $html = recordingScriptRender([
         'fulmo-forwarder.heatmap.enabled' => true,
         'fulmo-forwarder.forms.enabled' => true,
         'fulmo-forwarder.replay.enabled' => true,
     ]);
 
-    expect(substr_count($html, 'data-consent="a rec"'))->toBe(3)
-        ->and(substr_count($html, 'type="text/plain"'))->toBe(3);
+    expect(array_keys(recordingLoaderUrls($html)))->toBe(['heatmap', 'forms', 'replay']);
+
+    foreach (Recording::cases() as $recording) {
+        expect(substr_count($html, $recording->configKey().'.js?v='.recordingScriptVersion($recording)))->toBe(1);
+    }
 });
 
-it('renders no recording tag while every feature is off or the tracker is off', function (array $config) {
+it('renders no recording script while every feature is off or the tracker is off', function (array $config) {
     $html = recordingScriptRender($config);
 
-    expect($html)->not->toContain('data-consent="a rec"')
-        ->not->toContain('text/plain')
+    expect(recordingLoaderUrls($html))->toBe([])
+        ->and($html)->not->toContain('text/plain')
         ->not->toContain('heatmap.js')
         ->not->toContain('forms.js')
         ->not->toContain('replay.js');
@@ -149,14 +147,14 @@ it('renders no recording tag while every feature is off or the tracker is off', 
     ]],
 ]);
 
-it('puts the nonce on the recording tags and follows the prefix', function () {
+it('injects the recording scripts with the loader nonce and follows the prefix', function () {
     $html = recordingScriptRender([
         'fulmo-forwarder.replay.enabled' => true,
         'fulmo-forwarder.csp_nonce' => fn (): string => 'abc123',
         'fulmo-forwarder.routes.prefix' => 'analytics/t',
     ]);
 
-    expect($html)->toContain('src="/analytics/t/replay.js?v='.recordingScriptVersion(Recording::Replay).'"')
-        ->toContain('data-base="/analytics/t"')
-        ->and(preg_match('#<script type="text/plain"[^>]*nonce="abc123"[^>]*></script>#', $html))->toBe(1);
+    expect(recordingLoaderUrls($html))->toBe(['replay' => '/analytics/t/replay.js?v='.recordingScriptVersion(Recording::Replay)])
+        ->and($html)->toMatch('#<script data-fulmo-tracker\s+nonce="abc123"#')
+        ->toContain('s.nonce = nonce');
 });

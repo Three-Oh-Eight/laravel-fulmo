@@ -27,7 +27,6 @@ Publish what you need:
 
 ```bash
 php artisan vendor:publish --tag=fulmo-config
-php artisan vendor:publish --tag=fulmo-assets
 php artisan vendor:publish --tag=fulmo-migrations
 php artisan vendor:publish --tag=fulmo-lang
 php artisan vendor:publish --tag=fulmo-views
@@ -36,12 +35,12 @@ php artisan vendor:publish --tag=fulmo-views
 | Tag | Publishes to |
 |-----|--------------|
 | `fulmo-config` | `config/fulmo-forwarder.php` |
-| `fulmo-assets` | `public/vendor/fulmo` (the consent bundle `fulmo-consent.min.js` and `VERSION`) |
 | `fulmo-migrations` | `database/migrations` (the `consent_outbox` table) |
 | `fulmo-lang` | `lang/vendor/fulmo` |
 | `fulmo-views` | `resources/views/vendor/fulmo` |
+| `fulmo-assets` | Deprecated since 0.6.1: `public/vendor/fulmo` (a copy of the consent bundle and `VERSION`) that nothing references any more |
 
-Publish `fulmo-assets` again after each package upgrade so the bundle stays current. The migrations are publish-only and are never loaded automatically: run `php artisan migrate` after publishing them if you use the `outbox` consent proof mode (the default).
+No JavaScript has to be published: every script is served by the package's own routes (see [One call for every script](#one-call-for-every-script)), so `composer update` alone ships new JavaScript. The migrations are publish-only and are never loaded automatically: run `php artisan migrate` after publishing them if you use the `outbox` consent proof mode (the default).
 
 Set the environment variables:
 
@@ -70,6 +69,7 @@ Fulmo::routes();
 | `fulmo.event` | `POST {prefix}/e` | Tracker beacon |
 | `fulmo.config` | `GET {prefix}/config` | Configuration for `track.js` and the banner |
 | `fulmo.track` | `GET {prefix}/track.js` | The bundled `track.js`, while the tracker is on |
+| `fulmo.consent.script` | `GET {consent_prefix}/consent.js` | The bundled consent banner, while the consent side is on |
 | `fulmo.consent.config` | `GET {consent_prefix}/config` | Banner configuration, resolved per visitor geo |
 | `fulmo.consent.log` | `POST {consent_prefix}/consent-log` | Consent proof from the banner |
 
@@ -195,7 +195,7 @@ A plain `http://` URL is refused outside the `local` and `testing` environments,
 | `accent` | `null` | Accent colour as `#rrggbb`. |
 | `privacy_url` | `null` | Privacy policy link, `null` hides it. |
 | `imprint_url` | `null` | Imprint link, `null` hides it. |
-| `forget_url` | `null` | Link to a page where visitors can withdraw consent and ask for their data to be deleted, for example `https://fulmo.example.com/forget`; `null` hides it. Use an `https://` URL or a path starting with a single `/`. The bundle appends `domain` (the `site`) and, when the visitor has a tracker id (from consent tier 1), `id`, unless the URL already carries them. |
+| `forget_url` | `null` | Link to a page where visitors can withdraw consent and ask for their data to be deleted, for example `https://fulmo.example.com/forget`; `null` hides it. Use an `https://` URL or a path starting with a single `/`. The bundle appends `domain` (the `site`), `return` (the current path, without query or fragment), `host` (the host the visitor is on, `www.` or bare) and, when the visitor has a tracker id (from consent tier 1), `id`, each unless the URL already carries it. |
 
 ### `csp_nonce`
 
@@ -244,24 +244,40 @@ Schedule::command('model:prune', ['--model' => ConsentOutbox::class])
 
 ## Blade component and CSP nonce
 
-Place the component in the `<head>` of every visitor layout:
+### One call for every script
+
+Place one call in the `<head>` of every visitor layout:
 
 ```blade
-<x-fulmo::tracker />
+<x-fulmo::scripts />
 ```
 
-It renders the consent bundle tag (`/vendor/fulmo/fulmo-consent.min.js?v={version}`, from `Fulmo::consentScriptUrl()`) and an inline loader that injects `track.js` only after the visitor grants the Analytics category. The bundle tag renders while `consent.enabled` is true, whether the tracker is on or not; the loader renders while `enabled` is true and a site is set, and without the bundle it never injects `track.js`. With both switches off nothing renders. Both script tags carry the nonce when one is configured.
+`@fulmoScripts` and `{{ Fulmo::scripts() }}` render the same tags. That is all the JavaScript setup there is: the config decides which features load, the visitor's consent decides when.
+
+| Script | Route | Rendered while | Loaded |
+|--------|-------|----------------|--------|
+| Consent bundle | `GET {consent_prefix}/consent.js` | `consent.enabled` | at once, as a `defer` tag |
+| `track.js` | `GET {prefix}/track.js` (or `script_url`) | `enabled` and a `site` | after the Analytics (`a`) grant |
+| Performance module | `GET {prefix}/perf.js` | also `performance.enabled` | by `track.js` from `data-perf`, when consent was stored before the page started |
+| Heatmaps, form analytics, session replay | `GET {prefix}/heatmap.js`, `forms.js`, `replay.js` | also `heatmap.enabled`, `forms.enabled`, `replay.enabled` | after the Analytics and Recordings (`a` and `rec`) grant |
+
+The call renders the consent bundle tag and one inline loader. Before a choice nothing else loads beyond what the strategy default allows. The loader injects each script at most once per page, with its nonce, `data-site` and `data-base`, as soon as its categories are granted, also when the grant happens on the page; a revoke stops `track.js` and its storage keys go, and the recording scripts stop themselves on `fulmo:consent:cleared`. A feature that is off appears nowhere on the page, and no gated script has a `src` in the HTML, so nothing can fetch it early. The bundle tag renders while `consent.enabled` is true, whether the tracker is on or not; the loader renders while `enabled` is true and a site is set, and without the bundle it never injects anything. With both switches off nothing renders. Both tags carry the nonce when one is configured.
+
+The tags render once per request: a second call in the same request (a layout and a partial that both carry it) renders nothing.
+
+`<x-fulmo::tracker />` is deprecated since 0.6.1 and renders exactly the same tags, under the same once-per-request guard, so existing layouts keep working. A published `fulmo-views` copy of `tracker.blade.php` keeps its old markup: delete it (or republish) to pick up the new one.
 
 ### Versioned asset URLs
 
-Every URL the package emits for a file it ships carries `?v=` and a content version: the first 12 hex characters of the file's sha256. A new release therefore gets a new URL, and CDNs and browsers that cache static files for a year fetch it at once; no manual purge is needed.
+Every URL the package emits for a file it ships carries `?v=` and a content version: the first 12 hex characters of the file's sha256. A new release therefore gets a new URL, and CDNs and browsers that cache static files for a year fetch it at once; no manual purge is needed. Every route answers a request under the current version with `Cache-Control: public, max-age=31536000, immutable`, and any other request (no `?v=`, or an old one) with a five minute max-age, so a CDN never pins old content to a new URL.
 
-- The consent bundle (`Fulmo::consentScriptUrl()`) is versioned by the copy published in your public path, the file your web server really serves. Republish after an upgrade (`php artisan vendor:publish --tag=fulmo-assets --force`) and the URL follows; while nothing is published the URL has no `?v=`.
+- The consent bundle (`Fulmo::consentScriptUrl()`, served at `GET {consent_prefix}/consent.js`) is versioned by the vendored `public/fulmo-consent.min.js`. A copy published to `public/vendor/fulmo` by an older release is no longer referenced; delete it.
+- The recording scripts (`Fulmo::recordingScriptUrl()`, `Fulmo::recordingScriptUrls()` for every enabled one) are versioned by their vendored files.
 - The performance module (`Fulmo::performanceScriptUrl()`, the `data-perf` value) is versioned by the vendored `public/fulmo-perf.min.js`.
 - The bundled `track.js` (`Fulmo::trackerScriptUrl()` while `script_url` is `null`, served at `GET {prefix}/track.js`) is versioned by the vendored `public/fulmo-track.min.js`, like the performance module. It is served from the package, not published, so a `composer update` is all it takes.
 - An external `track.js` (`script_url` set) is versioned by Fulmo, see below.
 
-Each shipped file is hashed once per process (`Fulmo::assetVersion($path)`). Under Octane or another long-running worker, restart the workers after republishing, as on any deploy.
+Each shipped file is hashed once per process (`Fulmo::assetVersion($path)`). Under Octane or another long-running worker, restart the workers after an upgrade, as on any deploy.
 
 ### The track.js version
 
@@ -298,7 +314,7 @@ Beacons go to your own origin, so `connect-src 'self'` already covers them.
 
 ### Forget link on your own pages
 
-`window.FulmoConsent.forgetUrl()` returns the banner's forget link: `banner.forget_url` with `domain` and, when a tracker id exists, `id` appended. It returns `""` when the link is hidden. The URL comes from the consent config, so call it once the bundle has reported a choice, for example on a cookie page:
+`window.FulmoConsent.forgetUrl()` returns the banner's forget link: `banner.forget_url` with `domain` (the `site`), `return` (the current path, where the forget page sends the visitor back), `host` (the host the visitor is on) and, when a tracker id exists, `id` appended, each unless the URL already carries it. It returns `""` when the link is hidden. The URL comes from the consent config, so call it once the bundle has reported a choice, for example on a cookie page:
 
 ```html
 <a id="forget-me" hidden>Delete my data</a>
@@ -393,7 +409,7 @@ FULMO_PERFORMANCE_ENABLED=true
 
 Turn it on after you have updated your privacy statement. The switch is `performance.enabled` (`FULMO_PERFORMANCE_ENABLED`, default `false`). Both config routes, `GET {prefix}/config` (read by track.js) and `GET {consent_prefix}/config` (read by the banner), are answered by the same controller and report `collect.perf`: `true` only while the switch is on and the visitor's consent grants the Analytics category, `false` otherwise.
 
-**Performance module.** Fulmo's measuring code is a separate file, `public/fulmo-perf.min.js` (vendored unmodified, recorded in `public/VERSION`). The package serves it on `GET {prefix}/perf.js` (route name `fulmo.perf`, no cookie). Requested with `?v=` equal to the module's content version, it answers `Cache-Control: public, max-age=31536000, immutable`; without the query or with another version, `public, max-age=300`, so a CDN never keeps this content under a URL that names other content. The route answers 404 while the switch or the tracker (`enabled`) is off. While the switch is on, `<x-fulmo::tracker />` sets `data-perf="/{prefix}/perf.js?v={version}"` on the track.js tag its loader injects; with the switch off the output is unchanged and track.js never requests the module. track.js loads it only at consent tier 1 or higher, with `collect.perf` true, for a visitor that is not a bot, and only when the Analytics grant was already stored before the page started loading (`FulmoConsent.grantedAtLoad()`): on the page where the visitor gives consent nothing is measured; measuring starts on the next page view. The module is same-origin and gets the loader's nonce, so a CSP needs no extra source for it. It writes no cookie, localStorage or sessionStorage.
+**Performance module.** Fulmo's measuring code is a separate file, `public/fulmo-perf.min.js` (vendored unmodified, recorded in `public/VERSION`). The package serves it on `GET {prefix}/perf.js` (route name `fulmo.perf`, no cookie). Requested with `?v=` equal to the module's content version, it answers `Cache-Control: public, max-age=31536000, immutable`; without the query or with another version, `public, max-age=300`, so a CDN never keeps this content under a URL that names other content. The route answers 404 while the switch or the tracker (`enabled`) is off. While the switch is on, `<x-fulmo::scripts />` sets `data-perf="/{prefix}/perf.js?v={version}"` on the track.js tag its loader injects; with the switch off the output is unchanged and track.js never requests the module. track.js loads it only at consent tier 1 or higher, with `collect.perf` true, for a visitor that is not a bot, and only when the Analytics grant was already stored before the page started loading (`FulmoConsent.grantedAtLoad()`): on the page where the visitor gives consent nothing is measured; measuring starts on the next page view. The module is same-origin and gets the loader's nonce, so a CSP needs no extra source for it. It writes no cookie, localStorage or sessionStorage.
 
 **Gate.** A performance event is forwarded only when the switch is on and the visitor's consent tier is 1 or higher (Analytics category granted). The gate runs before anything else: at tier 0, or with the switch off, the beacon is answered with 204 and nothing is forwarded. It is not turned into a `load` event.
 
@@ -465,7 +481,7 @@ Each switch needs the tracker on (`enabled`). Turn one on only after your privac
 
 **Consent.** Recordings have their own consent category, `rec`. Add it to `consent.categories` (for example `['a', 'om', 'dl', 'rec']`); a site that does not list it never offers it, and no recording is forwarded. A listed `rec` is offered only while at least one recording is switched on (and the tracker with it), so nobody is asked to consent to recordings that cannot happen. The visitor must choose it explicitly. It requires Analytics (`a`), is never on by default under any strategy, is off when the visitor sends Global Privacy Control, and is only granted where the policy permits consent tier 2. Returning visitors are asked again when `rec` is offered and missing from their stored choice. The grant is checked twice: the beacon route here, and again by Fulmo, which ignores any tier the package sends and drops the recording when the grant does not hold.
 
-**Scripts.** For each enabled feature `<x-fulmo::tracker />` renders a `<script type="text/plain" data-consent="a rec">` tag that the banner activates only after the visitor granted Analytics and Recordings. The scripts, including rrweb for replay, are vendored in the package (`public/fulmo-heatmap.min.js`, `fulmo-forms.min.js`, `fulmo-replay.min.js`) and served by your own app on `GET {prefix}/heatmap.js`, `{prefix}/forms.js` and `{prefix}/replay.js`. A visitor's browser makes no request to a third party; the licences of the bundled code are in `public/THIRD_PARTY_LICENSES.md`. A revoked choice stops the scripts and discards what they had buffered.
+**Scripts.** For each enabled feature the inline loader of `<x-fulmo::scripts />` carries the script's versioned URL and injects it once, only after the visitor granted Analytics and Recordings (`a` and `rec`); the page itself has no tag with that `src`, so nothing fetches it before consent. The scripts, including rrweb for replay, are vendored in the package (`public/fulmo-heatmap.min.js`, `fulmo-forms.min.js`, `fulmo-replay.min.js`) and served by your own app on `GET {prefix}/heatmap.js`, `{prefix}/forms.js` and `{prefix}/replay.js`. A visitor's browser makes no request to a third party; the licences of the bundled code are in `public/THIRD_PARTY_LICENSES.md`. A revoked choice stops the scripts and discards what they had buffered.
 
 **End of a replay.** The replay script flags its last chunk of a page with `is_end`. That chunk is often empty, because the regular flush already sent what was buffered; an empty `events` list is forwarded only for a replay chunk with `is_end` true, so Fulmo can mark the session completed. Any other empty beacon (a replay chunk that is not the end, a heatmap or form analytics body) is dropped.
 

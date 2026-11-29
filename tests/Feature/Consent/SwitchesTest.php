@@ -31,7 +31,7 @@ it('gates each endpoint and tag by its own switch', function (bool $tracker, boo
 
     $html = Blade::render('<x-fulmo::tracker />');
 
-    expect(preg_match('#<script[^>]*src="/vendor/fulmo/fulmo-consent\.min\.js(\?v=[0-9a-f]{12})?"#', $html))->toBe($consent ? 1 : 0)
+    expect(preg_match('#<script[^>]*src="/consent/consent\.js\?v=[0-9a-f]{12}"#', $html))->toBe($consent ? 1 : 0)
         ->and(str_contains($html, 'data-fulmo-tracker'))->toBe($tracker)
         ->and(Fulmo::cspSources())->toBe($tracker ? ['https://fulmo.example.com/js/track.js'] : []);
 

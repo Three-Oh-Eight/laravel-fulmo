@@ -10,6 +10,7 @@ use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\HtmlString;
 use ThreeOhEight\Fulmo\Consent\ConsentRateKey;
 use ThreeOhEight\Fulmo\Consent\ConsentRecordBuilder;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
@@ -17,6 +18,7 @@ use ThreeOhEight\Fulmo\Contracts\EventTransport;
 use ThreeOhEight\Fulmo\Contracts\RecordingTransport;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentConfigController;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentLogController;
+use ThreeOhEight\Fulmo\Http\Controllers\ConsentScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\PerformanceScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\RecordingController;
 use ThreeOhEight\Fulmo\Http\Controllers\RecordingScriptController;
@@ -38,8 +40,18 @@ class Fulmo
     /** Config requests per minute per address; the banner and track.js fetch it once per page at most. */
     public const int CONSENT_CONFIG_PER_MINUTE = 120;
 
-    /** Where the fulmo-assets tag publishes the consent bundle, relative to the public path and the site root. */
+    /**
+     * Where the fulmo-assets tag publishes the consent bundle, relative to the public path and the site root.
+     *
+     * @deprecated 0.6.1 The bundle is served at GET {consent_prefix}/consent.js (CONSENT_SCRIPT_ROUTE_PATH); a published copy is no longer referenced.
+     */
     public const string CONSENT_SCRIPT_PATH = 'vendor/fulmo/fulmo-consent.min.js';
+
+    /** The route path of the bundled consent banner relative to the consent prefix. */
+    public const string CONSENT_SCRIPT_ROUTE_PATH = 'consent.js';
+
+    /** The request attribute that marks the scripts as rendered for this request. */
+    public const string SCRIPTS_RENDERED_ATTRIBUTE = 'fulmo.scripts.rendered';
 
     /** The route path of the bundled track.js relative to the tracker prefix. */
     public const string TRACKER_SCRIPT_PATH = 'track.js';
@@ -203,8 +215,9 @@ class Fulmo
     /**
      * A recording script's src: the same-origin path of
      * GET {prefix}/heatmap.js|forms.js|replay.js with the vendored file's
-     * content version (?v=), so a new release is fetched at once. The tag is
-     * type="text/plain" until the visitor grants Analytics and Recordings.
+     * content version (?v=), so a new release is fetched at once. The inline
+     * loader injects it once the visitor grants Analytics and Recordings; the
+     * page itself carries no tag with this src.
      */
     public function recordingScriptUrl(Recording $recording): string
     {
@@ -215,15 +228,77 @@ class Fulmo
     }
 
     /**
-     * The consent bundle's src: /vendor/fulmo/fulmo-consent.min.js with the
-     * content version (?v=) of the copy published in the public path, the
-     * file the web server really serves, so the URL changes on every
-     * republish with new content. Without a published copy the URL carries
-     * no version.
+     * The same-origin URL of every recording script that is switched on
+     * (recordingEnabled()), keyed by feature (heatmap, forms, replay), each
+     * with its content version. The loader injects them once the visitor
+     * grants Analytics and Recordings.
+     *
+     * @return array<string, string>
+     */
+    public function recordingScriptUrls(): array
+    {
+        $urls = [];
+
+        foreach (Recording::cases() as $recording) {
+            if ($this->recordingEnabled($recording)) {
+                $urls[$recording->configKey()] = $this->recordingScriptUrl($recording);
+            }
+        }
+
+        return $urls;
+    }
+
+    /**
+     * The consent bundle's src: the same-origin path of
+     * GET {consent_prefix}/consent.js with the vendored bundle's content
+     * version (?v=), so `composer update` alone ships a new bundle and every
+     * cache fetches it at once. A copy published to /vendor/fulmo by older
+     * releases is no longer referenced.
      */
     public function consentScriptUrl(): string
     {
-        return $this->versionedUrl('/'.self::CONSENT_SCRIPT_PATH, public_path(self::CONSENT_SCRIPT_PATH));
+        return $this->versionedUrl(
+            $this->consentBase().'/'.self::CONSENT_SCRIPT_ROUTE_PATH,
+            ConsentScriptController::FILE,
+        );
+    }
+
+    /**
+     * Every Fulmo script tag for the <head>, rendered once per request:
+     * the consent bundle and the inline loader that injects track.js and the
+     * recording scripts after consent. The same as <x-fulmo::scripts /> and
+     * the `@fulmoScripts` directive.
+     */
+    public function scripts(): HtmlString
+    {
+        return new HtmlString($this->app->make('view')->make('fulmo::components.scripts')->render());
+    }
+
+    /**
+     * Claim the one rendering of the scripts for the current request: true
+     * the first time, false on every later call, so a layout that includes
+     * <x-fulmo::scripts /> twice (or the deprecated <x-fulmo::tracker /> and
+     * the new call together) renders each tag once.
+     */
+    public function claimScripts(): bool
+    {
+        if (! $this->app->bound('request')) {
+            return true;
+        }
+
+        $request = $this->app->make('request');
+
+        if (! $request instanceof Request) {
+            return true;
+        }
+
+        if ($request->attributes->get(self::SCRIPTS_RENDERED_ATTRIBUTE) === true) {
+            return false;
+        }
+
+        $request->attributes->set(self::SCRIPTS_RENDERED_ATTRIBUTE, true);
+
+        return true;
     }
 
     /**
@@ -276,6 +351,8 @@ class Fulmo
      * stripped from them. EnsureEnabled and RejectOversizedBody run first:
      * the consent routes answer while consentEnabled(), the beacon while
      * enabled() (the tracker), and GET {prefix}/config while either is on.
+     * GET {consent_prefix}/consent.js serves the consent bundle while
+     * consentEnabled() is on.
      * GET {prefix}/track.js serves the bundled tracker while enabled() is on.
      * GET {prefix}/perf.js serves the performance module while enabled() and
      * performanceEnabled() are both on. POST {prefix}/hm, {prefix}/fa and
@@ -297,6 +374,10 @@ class Fulmo
                 Route::get('config', ConsentConfigController::class)
                     ->middleware('throttle:'.self::CONSENT_CONFIG_LIMITER)
                     ->name('config');
+
+                Route::get(self::CONSENT_SCRIPT_ROUTE_PATH, ConsentScriptController::class)
+                    ->withoutMiddleware($without)
+                    ->name('script');
 
                 Route::post('consent-log', ConsentLogController::class)
                     ->middleware([

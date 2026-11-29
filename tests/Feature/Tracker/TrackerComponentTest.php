@@ -32,23 +32,22 @@ function trackerRender(array $config = []): string
 /** The consent bundle's script tag, or null. */
 function trackerConsentTag(string $html): ?string
 {
-    return preg_match('#<script[^>]*src="/vendor/fulmo/fulmo-consent\.min\.js(\?v=[0-9a-f]{12})?"[^>]*></script>#', $html, $matches) === 1 ? $matches[0] : null;
+    return preg_match('#<script[^>]*src="/[^"]*consent\.js(\?v=[0-9a-f]{12})?"[^>]*></script>#', $html, $matches) === 1 ? $matches[0] : null;
 }
 
-/**
- * Point the public path at a fresh temporary directory, optionally with a
- * published consent bundle holding $bundle, and drop the memoized Fulmo
- * instance so the next render hashes again. Returns the bundle's path.
- */
-function trackerPublish(?string $bundle): string
+/** The content version of the vendored consent bundle. */
+function trackerConsentVersion(): string
 {
-    $public = sys_get_temp_dir().'/fulmo-public-'.bin2hex(random_bytes(6));
-    $file = $public.'/vendor/fulmo/fulmo-consent.min.js';
-    mkdir(dirname($file), 0777, true);
-    app()->usePublicPath($public);
+    return substr((string) hash_file('sha256', dirname(__DIR__, 3).'/public/fulmo-consent.min.js'), 0, 12);
+}
 
-    if ($bundle !== null) {
-        file_put_contents($file, $bundle);
+/** A fresh temporary file holding $content (or none), with the memoized Fulmo instance dropped. */
+function trackerTempFile(?string $content): string
+{
+    $file = sys_get_temp_dir().'/fulmo-asset-'.bin2hex(random_bytes(6)).'.js';
+
+    if ($content !== null) {
+        file_put_contents($file, $content);
     }
 
     app()->forgetInstance(FulmoService::class);
@@ -57,53 +56,44 @@ function trackerPublish(?string $bundle): string
     return $file;
 }
 
-it('versions the consent bundle src with the content hash of the published copy', function () {
-    trackerPublish('console.log("one");');
-    $version = substr(hash('sha256', 'console.log("one");'), 0, 12);
+it('versions the consent bundle src with the content hash of the vendored bundle on its own route', function () {
+    $version = trackerConsentVersion();
 
-    expect(trackerConsentTag(trackerRender()))->toContain('src="/vendor/fulmo/fulmo-consent.min.js?v='.$version.'"')
-        ->and(Fulmo::consentScriptUrl())->toBe('/vendor/fulmo/fulmo-consent.min.js?v='.$version);
+    expect(trackerConsentTag(trackerRender()))->toContain('src="/consent/consent.js?v='.$version.'"')
+        ->and(Fulmo::consentScriptUrl())->toBe('/consent/consent.js?v='.$version)
+        ->and($version)->toMatch('/^[0-9a-f]{12}$/');
 });
 
-it('changes the consent bundle version when the published content changes', function () {
-    trackerPublish('console.log("one");');
-    $first = Fulmo::consentScriptUrl();
+it('ignores a stale copy published to the public path by older releases', function () {
+    $public = sys_get_temp_dir().'/fulmo-public-'.bin2hex(random_bytes(6));
+    mkdir($public.'/vendor/fulmo', 0777, true);
+    file_put_contents($public.'/vendor/fulmo/fulmo-consent.min.js', 'console.log("stale publish");');
+    app()->usePublicPath($public);
 
-    trackerPublish('console.log("two");');
-    $second = Fulmo::consentScriptUrl();
+    $html = trackerRender();
 
-    expect($first)->not->toBe($second)
-        ->and($second)->toBe('/vendor/fulmo/fulmo-consent.min.js?v='.substr(hash('sha256', 'console.log("two");'), 0, 12));
+    expect($html)->not->toContain('/vendor/fulmo/')
+        ->and(Fulmo::consentScriptUrl())->toEndWith('?v='.trackerConsentVersion());
 });
 
-it('hashes a published file once per process', function () {
-    $file = trackerPublish('console.log("one");');
-    $first = Fulmo::consentScriptUrl();
+it('hashes a file once per process', function () {
+    $file = trackerTempFile('console.log("one");');
+    $first = Fulmo::assetVersion($file);
 
     file_put_contents($file, 'console.log("two");');
 
-    expect(Fulmo::consentScriptUrl())->toBe($first);
+    expect(Fulmo::assetVersion($file))->toBe($first)
+        ->and($first)->toBe(substr(hash('sha256', 'console.log("one");'), 0, 12));
 });
 
-it('renders the consent bundle src without a version when nothing is published', function () {
-    $file = trackerPublish(null);
+it('has no version for a missing file and picks up a later one', function () {
+    $file = trackerTempFile(null);
 
-    expect(trackerConsentTag(trackerRender()))->toContain('src="/vendor/fulmo/fulmo-consent.min.js"')
-        ->and(Fulmo::consentScriptUrl())->toBe('/vendor/fulmo/fulmo-consent.min.js')
-        ->and(Fulmo::assetVersion($file))->toBeNull();
+    expect(Fulmo::assetVersion($file))->toBeNull();
 
     file_put_contents($file, 'console.log("late");');
 
-    expect(Fulmo::consentScriptUrl())->toBe('/vendor/fulmo/fulmo-consent.min.js?v='.substr(hash('sha256', 'console.log("late");'), 0, 12));
-});
-
-it('derives the consent version from the published copy, not the vendored one', function () {
-    trackerPublish('console.log("stale publish");');
-
-    $vendored = substr((string) hash_file('sha256', dirname(__DIR__, 3).'/public/fulmo-consent.min.js'), 0, 12);
-
-    expect(Fulmo::consentScriptUrl())->not->toContain($vendored)
-        ->toEndWith('?v='.substr(hash('sha256', 'console.log("stale publish");'), 0, 12));
+    expect(Fulmo::assetVersion($file))->toBe(substr(hash('sha256', 'console.log("late");'), 0, 12));
 });
 
 /** The inline loader tag with its body, or null. */
@@ -129,7 +119,7 @@ it('renders the inline loader that injects track.js only after the Analytics gra
 
     expect($loader)->not->toBeNull()
         ->toContain('FulmoConsent.onConsent(apply)')
-        ->toContain('detail.choices.a === true')
+        ->toContain('choices.a === true')
         ->toContain('fulmoTrackerConsent.set()')
         ->toContain("localStorage.removeItem('fulmo_sid')")
         ->toMatch('#var scriptUrl = [\'"]https:\\\\?/\\\\?/fulmo\.example\.com\\\\?/js\\\\?/track\.js[\'"];#')
@@ -234,16 +224,17 @@ it('allows the exact track.js url in script-src while the tracker is enabled', f
     expect(Fulmo::cspSources('script-src'))->toBe([]);
 });
 
-it('renders the recording tags as inert text/plain scripts beside the loader, never as live tags', function () {
+it('hands the recording scripts to the loader, never as a src in the page', function () {
     $html = trackerRender([
         'fulmo-forwarder.heatmap.enabled' => true,
         'fulmo-forwarder.csp_nonce' => fn (): string => 'abc123',
     ]);
 
-    expect(preg_match_all('#<script[^>]*src="/fulmo/[a-z]+\.js[^"]*"[^>]*>#', $html, $tags))->toBe(1)
-        ->and($tags[0][0])->toContain('type="text/plain"')->toContain('data-consent="a rec"')->toContain('nonce="abc123"')
+    expect(preg_match('#<script[^>]*src="/fulmo/#', $html))->toBe(0)
+        ->and($html)->not->toContain('text/plain')
         ->and(substr_count($html, 'data-fulmo-tracker'))->toBe(1)
-        ->and(trackerLoader($html))->not->toContain('heatmap.js');
+        ->and(trackerLoader($html))->toContain('heatmap.js')->toContain('choices.rec === true')
+        ->and(substr_count($html, 'nonce="abc123"'))->toBe(2);
 });
 
 it('uses the application locale for the banner copy when banner.locale is unset', function () {

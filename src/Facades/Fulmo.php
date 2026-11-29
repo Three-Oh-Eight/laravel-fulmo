@@ -19,7 +19,10 @@ use Illuminate\Support\Facades\Facade;
  * @method static int recordingMaxBodyBytes(\ThreeOhEight\Fulmo\Recording\Recording $recording) The feature's max_body_bytes, else its default.
  * @method static string|null performanceScriptUrl() GET {prefix}/perf.js with ?v= (the module's content version), null while off.
  * @method static string recordingScriptUrl(\ThreeOhEight\Fulmo\Recording\Recording $recording) GET {prefix}/heatmap.js|forms.js|replay.js with ?v= (the vendored file's content version).
- * @method static string consentScriptUrl() The published consent bundle's URL with ?v= (its content version) when the file exists.
+ * @method static array<string, string> recordingScriptUrls() The versioned URL of every recording script that is on, keyed by feature.
+ * @method static string consentScriptUrl() GET {consent_prefix}/consent.js with ?v= (the vendored bundle's content version).
+ * @method static \Illuminate\Support\HtmlString scripts() Every Fulmo script tag, once per request; the same as <x-fulmo::scripts /> and @fulmoScripts.
+ * @method static bool claimScripts() True the first time per request, so the scripts render once.
  * @method static string|null assetVersion(string $path) First 12 hex characters of the file's sha256, null when missing.
  * @method static string trackerBase()
  * @method static string consentBase()

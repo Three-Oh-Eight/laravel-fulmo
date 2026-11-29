@@ -7,16 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-29
+
 ### Added
 
 - The package ships Fulmo's `track.js` (`public/fulmo-track.min.js`, Fulmo's `public/js/dist/track.min.js`, recorded in `public/VERSION`) and serves it first-party at `GET {prefix}/track.js` (route `fulmo.track`, 404 while the tracker is off), with the same `?v=` caching as `perf.js` and the recording scripts: a year as immutable under its own content hash, five minutes otherwise. It is not published; nothing to republish after an upgrade.
 - `Fulmo::usesBundledTracker()`.
+- One call for every Fulmo script: `<x-fulmo::scripts />`, `@fulmoScripts` or `Fulmo::scripts()`. It renders the consent bundle and one inline loader; the config decides which features load (tracker, performance, heatmap, forms, replay), the visitor's consent decides when. Rendered once per request (`Fulmo::claimScripts()`), so a second call renders nothing, and the loader injects each script at most once per page (`window.FulmoLoader`).
+- The consent bundle is served by the package at `GET {consent_prefix}/consent.js` (route `fulmo.consent.script`, 404 while `consent.enabled` is off) with the same `?v=` caching as `track.js`, so `composer update` alone ships a new bundle; nothing has to be published.
+- `Fulmo::recordingScriptUrls()`: the versioned URL of every enabled recording script, keyed by feature.
 
 ### Changed
 
 - `script_url` defaults to `null`, which injects the bundled `track.js` as `/{prefix}/track.js?v={first 12 hex of its sha256}` (`Fulmo::trackerScriptUrl()`); `null` or an empty value no longer hides the loader, `enabled` and `site` decide that. Set `script_url` (for example `https://fulmo.io/js/track.js`) to keep injecting an external `track.js`, versioned through `script_version` as before. A published config with `'script_url' => 'https://fulmo.io/js/track.js'` keeps the old behaviour until you set it to `null`.
 - `script_version` only applies to an external `script_url`; the bundled copy is never looked up on Fulmo.
 - `Fulmo::cspSources('script-src')` is empty for the bundled `track.js` (`'self'` covers it) and still the exact external URL otherwise.
+- The vendored consent bundle and `track.js` (Fulmo commit e7f8796) follow the Fulmo `/forget` flow: the forget link carries `return=` (the current path) and `host=` (the current hostname) instead of opening a new tab, so Fulmo sends the visitor back to the site after a confirmed delete.
+- On a matching `fulmo_forgotten` URL parameter the tracker resets its local storage and the consent cookie, then shows a one-time "deleted" notice (the built-in `forgotten_notice` string; the package sends no key for it).
+- `Fulmo::consentScriptUrl()` is `/{consent_prefix}/consent.js?v={first 12 hex of the vendored bundle's sha256}` instead of the published `/vendor/fulmo/fulmo-consent.min.js`, which went stale whenever a site upgraded without republishing.
+- The recording scripts (heatmap, forms, replay) are no longer rendered as `<script type="text/plain" data-consent="a rec" src=...>` tags activated by the banner: the inline loader injects them once Analytics and Recordings are granted, so no gated `src` appears in the page and nothing can fetch it twice or early. Revoking still goes through `fulmo:consent:cleared`.
+
+### Deprecated
+
+- `<x-fulmo::tracker />`: use `<x-fulmo::scripts />`. It renders the same tags under the same once-per-request guard, so existing layouts keep working.
+- The `fulmo-assets` publish tag and `Fulmo::CONSENT_SCRIPT_PATH`: a published `public/vendor/fulmo` copy is no longer referenced and can be deleted. The tag still publishes, so an existing deploy step does not fail.
 
 ## [0.6.0] - 2026-11-29
 
@@ -190,7 +204,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.1...v0.5.2

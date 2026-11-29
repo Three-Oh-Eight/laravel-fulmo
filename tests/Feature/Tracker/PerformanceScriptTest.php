@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Blade;
 use ThreeOhEight\Fulmo\Facades\Fulmo;
+use ThreeOhEight\Fulmo\Fulmo as FulmoService;
 
 require_once __DIR__.'/helpers.php';
 
@@ -85,7 +86,7 @@ it('answers 404 while performance monitoring or the tracker is off', function (a
 it('carries data-perf onto the injected track.js tag only while performance monitoring is on', function () {
     $html = perfScriptRender(['fulmo-forwarder.performance.enabled' => true]);
 
-    expect($html)->toContain("s.setAttribute('data-perf', perf);")
+    expect($html)->toContain("attributes['data-perf'] = perf;")
         ->toMatch('#var perf = [\'"]\\\\?/fulmo\\\\?/perf\.js\?v='.perfScriptVersion().'[\'"];#')
         ->and(Fulmo::performanceScriptUrl())->toBe('/fulmo/perf.js?v='.perfScriptVersion());
 });
@@ -102,6 +103,8 @@ it('leaves the loader without data-perf while performance monitoring is off', fu
 
 it('renders the same loader with performance off as without the setting', function () {
     $off = perfScriptRender(['fulmo-forwarder.performance.enabled' => false]);
+    // Both renders share this test's request; forget the once-per-request claim as a new request would.
+    app('request')->attributes->remove(FulmoService::SCRIPTS_RENDERED_ATTRIBUTE);
     $unset = perfScriptRender(['fulmo-forwarder.performance' => []]);
 
     expect($off)->toBe($unset);

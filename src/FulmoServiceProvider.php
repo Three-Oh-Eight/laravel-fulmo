@@ -9,6 +9,7 @@ use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\View\Compilers\BladeCompiler;
 use ThreeOhEight\Fulmo\Consent\ConsentCookie;
 use ThreeOhEight\Fulmo\Console\ForwardConsentProofs;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
@@ -43,6 +44,11 @@ class FulmoServiceProvider extends ServiceProvider
         $this->loadViewsFrom($views, 'fulmo');
         $this->loadTranslationsFrom($lang, 'fulmo');
 
+        // @fulmoScripts: the same tags as <x-fulmo::scripts />, once per request.
+        $this->callAfterResolving('blade.compiler', static function (BladeCompiler $blade): void {
+            $blade->directive('fulmoScripts', static fn (): string => '<?php echo app(\\'.Fulmo::class.'::class)->scripts(); ?>');
+        });
+
         $this->app->make(Fulmo::class)->registerRateLimiters();
 
         // consent.js writes the consent cookie in plain text; encrypted, the app would read it as null.
@@ -66,6 +72,8 @@ class FulmoServiceProvider extends ServiceProvider
                 __DIR__.'/../config/fulmo-forwarder.php' => config_path('fulmo-forwarder.php'),
             ], 'fulmo-config');
 
+            // Deprecated since 0.6.1: the bundle is served at GET {consent_prefix}/consent.js and a
+            // published copy is no longer referenced. Kept so an existing publish step does not fail.
             $this->publishes([
                 // Not the whole directory: fulmo-perf.min.js is served only through the gated
                 // GET {prefix}/perf.js route and must not land in a site's public folder.
