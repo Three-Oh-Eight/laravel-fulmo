@@ -23,8 +23,9 @@ use ThreeOhEight\Fulmo\Consent\ConsentGeo;
  * but 404 to a bare `load` with the country but no subdivision; URL,
  * referrer, client and session data, the region, the tracker id and the `q`
  * search term need tier 1; query strings with UTM keys and the `utm` object
- * need tier 2. An outbound click needs `om`, a download click `dl`, a scroll
- * depth event `sd`. A `perf` beacon needs tier 1 and
+ * need tier 2. The `url` never carries its fragment, nor `utm_*` query keys
+ * unless `utm` is granted. An outbound click and an exit's `exit_url` need
+ * `om`, a download click `dl`, a scroll depth event `sd`. A `perf` beacon needs tier 1 and
  * fulmo-forwarder.performance.enabled, else it is dropped (see performance()).
  *
  * Fulmo derives its own tier from `consent_flags` (`{v, a, sd, om, dl, utm,
@@ -64,6 +65,12 @@ final class EventBuilder
     private const array IDENTIFIED_QUERY_KEYS = ['q'];
 
     private const array UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+
+    /** The prefix of every campaign key (UTM_KEYS and the rest) dropped from `url` without `utm`. */
+    private const string CAMPAIGN_KEY_PREFIX = 'utm_';
+
+    /** track.js's exit triggers; any other `exit_reason` is sent as ''. */
+    private const array EXIT_REASONS = ['pagehide', 'visibilityhidden', 'beforeunload', 'unload'];
 
     /** A client clock may be an hour behind or five minutes ahead. */
     private const int MAX_PAST_MS = 3_600_000;
@@ -170,7 +177,7 @@ final class EventBuilder
             $ref = $type === '404' ? ($payload['referrer_origin'] ?? null) : ($payload['ref'] ?? null);
 
             $event += array_filter([
-                'url' => $this->string($payload['url'] ?? null, 2048) ?? $path,
+                'url' => $this->url($payload['url'] ?? null, $flags['utm'] === 1) ?? $path,
                 'ref' => $this->string($ref, 2048) ?? '',
                 'sid' => $sid,
                 'browser' => $this->string($payload['browser'] ?? null, 64),
@@ -182,14 +189,17 @@ final class EventBuilder
         }
 
         if ($type === 'exit') {
-            $event['exit_reason'] = $this->string($payload['exit_reason'] ?? null, 100) ?? '';
+            // Only track.js's own triggers, so the reason can never carry a URL.
+            $reason = $payload['exit_reason'] ?? null;
+            $event['exit_reason'] = in_array($reason, self::EXIT_REASONS, true) ? $reason : '';
 
-            if (($exitUrl = $this->string($payload['exit_url'] ?? null, 2048)) !== null) {
+            // The page the visitor left for is outbound data: it needs `om`.
+            if ($flags['om'] === 1 && ($exitUrl = $this->string($payload['exit_url'] ?? null, 2048)) !== null) {
                 $event['exit_url'] = $exitUrl;
             }
         }
 
-        $qs = $this->qs($payload['qs'] ?? null, $tier);
+        $qs = $this->qs($payload['qs'] ?? null, $tier, $flags['utm'] === 1);
 
         if ($qs !== []) {
             $event['qs'] = $qs;
@@ -333,12 +343,56 @@ final class EventBuilder
     }
 
     /**
-     * The allow-listed query keys, `q` from tier 1, UTM only at tier 2, each
-     * cut to 256.
+     * The tier 1+ `url` (track.js sends pathname, query and hash): the
+     * fragment always dropped, and unless the `utm` category is granted every
+     * query key whose PHP-normalised name (campaignKey()) starts with `utm_`.
+     * The query is rewritten only when a key was dropped, so a url without
+     * campaign keys is the same, byte for byte, whatever the consent; a bare
+     * trailing `?` is kept in both cases. Cut to 2048. Null when the beacon
+     * has no string url.
+     */
+    private function url(mixed $value, bool $utmGranted): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+
+        $url = explode('#', mb_scrub($value, 'UTF-8'), 2)[0];
+
+        if (! $utmGranted && str_contains($url, '?')) {
+            [$base, $query] = explode('?', $url, 2);
+            $pairs = explode('&', $query);
+            $kept = array_filter($pairs, fn (string $pair): bool => ! $this->campaignKey($pair));
+
+            if (count($kept) !== count($pairs)) {
+                $kept = array_filter($kept, fn (string $pair): bool => $pair !== '');
+                $url = $kept === [] ? $base : $base.'?'.implode('&', $kept);
+            }
+        }
+
+        return mb_substr($url, 0, 2048);
+    }
+
+    /**
+     * Whether a `key=value` pair names a campaign key once PHP normalises the
+     * name as parse_str() does: decoded, lowercased, `.` and space as `_`,
+     * leading spaces, `+` and `_` stripped. So `+utm_source`, `%20utm_source`,
+     * `utm.source` and `utm%5Fsource` are all campaign keys.
+     */
+    private function campaignKey(string $pair): bool
+    {
+        $name = ltrim(strtr(strtolower(urldecode(explode('=', $pair, 2)[0])), '. ', '__'), '_ +');
+
+        return str_starts_with($name, self::CAMPAIGN_KEY_PREFIX);
+    }
+
+    /**
+     * The allow-listed query keys, `q` from tier 1, UTM only at tier 2 with
+     * the `utm` category granted, each cut to 256.
      *
      * @return array<string, string>
      */
-    private function qs(mixed $value, int $tier): array
+    private function qs(mixed $value, int $tier, bool $utmGranted): array
     {
         if (! is_array($value)) {
             return [];
@@ -347,7 +401,7 @@ final class EventBuilder
         $allowed = [
             ...self::BASE_QUERY_KEYS,
             ...($tier >= 1 ? self::IDENTIFIED_QUERY_KEYS : []),
-            ...($tier >= 2 ? self::UTM_KEYS : []),
+            ...($tier >= 2 && $utmGranted ? self::UTM_KEYS : []),
         ];
         $kept = [];
 

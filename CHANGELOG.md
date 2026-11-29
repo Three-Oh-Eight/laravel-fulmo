@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `POST {prefix}/sr` forwards a replay end chunk (`is_end` true) with an empty `events` list, so Fulmo can complete the session from the tracker's own end flag. A replay chunk that is not the end, and an empty heatmap or form analytics body, are still dropped.
+- The `rec` banner copy in all four languages now says that what visitors type into form fields is never recorded, instead of claiming nothing they type is recorded.
+- The vendored consent, heatmap and replay bundles are rebuilt: replay sends its end flag on `visibilitychange` and page end and masks `contenteditable` content, heatmap sends no text for editable, input or masked elements, and the CMP bridge writes `rec=0` so a CMP never grants recordings.
+- The tier 1 and up `url` of a beacon no longer carries its `#fragment`, nor any `utm_*` query key unless the `utm` category is granted; other query keys are kept. The `qs` UTM keys now also need the `utm` flag, not only tier 2.
+- An `exit` event carries `exit_url` only when the `om` (outbound) category is granted, and `exit_reason` only as one of track.js's triggers (`pagehide`, `visibilityhidden`, `beforeunload`, `unload`), otherwise as an empty string.
+
 ## [0.5.1] - 2026-11-28
 
 ### Added

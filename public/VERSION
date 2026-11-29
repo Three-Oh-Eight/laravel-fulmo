@@ -1,10 +1,10 @@
 fulmo-consent.min.js: the Fulmo consent-only bundle, vendored unmodified.
 
 version: 2.0.0 (Fulmo public/js/dist/manifest.json)
-source:  Fulmo public/js/dist/fulmo-consent.min.js, built 2026-11-28 with FulmoConsent.grantedAtLoad(), the config lawLabel on the location line and the `rec` (Recordings) category
-sha256:  51153c0f66b1f7e6424b55d33f43c8503f6d4f52b5982724854658c69d9acc3a
-bytes:   31494
-vendored: 2026-11-28
+source:  Fulmo public/js/dist/fulmo-consent.min.js, built 2026-11-29 with FulmoConsent.grantedAtLoad(), the config lawLabel on the location line, the `rec` (Recordings) category, the CMP bridge writing rec=0 and the corrected recording copy
+sha256:  c7395305ff2eec7761bf81ef4e52dff280ea76d70a65a044c5082ba4e0562a8d
+bytes:   31585
+vendored: 2026-11-29
 
 fulmo-perf.min.js: the Fulmo performance module (Fulmo public/js/dist/perf.min.js), vendored unmodified.
 Served by GET {prefix}/perf.js while performance.enabled is on; track.js loads it from data-perf.
@@ -14,18 +14,18 @@ perf-sha256: 8b262ed525c5fea00d235e0998c82d87489b24c40bd1b185c14d33d889432f2d
 perf-bytes:  20447
 
 fulmo-heatmap.min.js, fulmo-forms.min.js, fulmo-replay.min.js: the Fulmo recording scripts
-(Fulmo public/js/dist/, built 2026-11-28), vendored unmodified. Served by
+(Fulmo public/js/dist/, heatmap and replay built 2026-11-29, forms 2026-11-28), vendored unmodified. Served by
 GET {prefix}/heatmap.js|forms.js|replay.js while the feature's enabled switch is on and
 rendered by <x-fulmo::tracker /> as type="text/plain" data-consent="a rec" tags. They are not
 part of the fulmo-assets publish tag. fulmo-replay.min.js bundles rrweb 2.2.2, @rrweb/packer 2.2.2 and
 fflate 0.4.9; their licence texts are in THIRD_PARTY_LICENSES.md.
 
-heatmap-sha256: 791742e7d7efa9c1d918829ecdd0fb91811f7d4dce6e0045e43e726e0f44f29c
-heatmap-bytes:  5899
+heatmap-sha256: d5f379486cc1c80c0d28c5d0021af56546abcde7a8a708605a9b04a183cbce5b
+heatmap-bytes:  6266
 forms-sha256:   be55950a752d5a56a93463937ac8db9d84ebaaa1e4a832e3654a5530ca63e726
 forms-bytes:    6642
-replay-sha256:  6972baf852e036d8cf69e72bb0878e982bcdf461339d3209fa7d41f96f298fcb
-replay-bytes:   206943
+replay-sha256:  7a56fe66b1bf54594fe1b0d653b2e3ae81f0efff711e5adb3c858844a30ffecd
+replay-bytes:   207021
 
 Replace a file and update this note together; tests/Feature/Tracker/VendoredBundleTest.php
 checks that each file's sha256 and size match the ones recorded here.

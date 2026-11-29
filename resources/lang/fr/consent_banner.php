@@ -32,6 +32,6 @@ return [
         'dl' => ['label' => 'Téléchargements', 'desc' => 'Les fichiers téléchargés, dans le cadre des statistiques.'],
         'utm' => ['label' => 'Source de campagne', 'desc' => 'La campagne qui vous a amené ici, dans le cadre des statistiques.'],
         'mk' => ['label' => 'Marketing', 'desc' => 'Nous permet, à nous et à nos partenaires publicitaires, de mesurer nos publicités et de vous montrer des annonces pertinentes.'],
-        'rec' => ['label' => 'Enregistrements et cartes de chaleur', 'desc' => 'Clics, défilement et utilisation des formulaires, ainsi qu’un enregistrement de la page, pour améliorer le site. Ce que vous saisissez n’est jamais enregistré.'],
+        'rec' => ['label' => 'Enregistrements et cartes de chaleur', 'desc' => 'Clics, défilement et utilisation des formulaires, ainsi qu’un enregistrement de la page, pour améliorer le site. Ce que vous saisissez dans les champs de formulaire n’est jamais enregistré.'],
     ],
 ];

@@ -73,6 +73,10 @@ it('answers 204 and queues nothing for a malformed beacon', function (string $pa
     'a json list' => ['hm', [['type' => 'click']]],
     'no events' => ['hm', ['x' => 1]],
     'empty events' => ['fa', ['events' => []]],
+    'empty heatmap events' => ['hm', ['events' => []]],
+    'empty replay events, not the end' => ['sr', recordingBody('sr', ['events' => [], 'is_end' => false])],
+    'empty replay events, is_end missing' => ['sr', array_diff_key(recordingBody('sr', ['events' => []]), ['is_end' => true])],
+    'replay events missing on the end chunk' => ['sr', array_diff_key(recordingBody('sr', ['is_end' => true]), ['events' => true])],
     'events not a list' => ['hm', ['events' => ['a' => ['type' => 'click']]]],
     'a scalar event' => ['hm', ['events' => [['type' => 'click'], 'click']]],
     'a list event' => ['fa', ['events' => [[1, 2]]]],
@@ -110,6 +114,26 @@ it('forwards a packed string event for a replay chunk', function () {
 
     expect(recordingQueuedJob()->envelope()['events'])->toHaveCount(2)
         ->and(recordingQueuedJob()->envelope()['events'][1])->toBe(RECORDING_PACKED_EVENT);
+});
+
+it('forwards an empty end chunk for a replay', function () {
+    recordingBoot();
+    Queue::fake();
+
+    recordingPost('sr', recordingBody('sr', [
+        'chunk_index' => 3,
+        'is_start' => false,
+        'is_end' => true,
+        'events' => [],
+    ]))->assertNoContent();
+
+    $envelope = recordingQueuedJob()->envelope();
+
+    expect($envelope['endpoint'])->toBe('/sr')
+        ->and($envelope['session_id'])->toBe('sr_abc123_def456')
+        ->and($envelope['chunk_index'])->toBe(3)
+        ->and($envelope['is_end'])->toBeTrue()
+        ->and($envelope['events'])->toBe([]);
 });
 
 it('drops an empty string event for a replay chunk', function () {

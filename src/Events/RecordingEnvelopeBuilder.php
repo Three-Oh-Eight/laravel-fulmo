@@ -19,7 +19,9 @@ use ThreeOhEight\Fulmo\Recording\Recording;
  * carry `events` (a list of 1 to 100 objects); a replay chunk carries
  * `session_id` (`sr_{a-z0-9}_{a-z0-9}`), `chunk_index` (0 to 99999),
  * `is_start`, `is_end`, `events` (1 to 100 objects or non-empty strings,
- * the latter rrweb events packed by @rrweb/packer) and `meta` (`viewport`
+ * the latter rrweb events packed by @rrweb/packer; an empty list only when
+ * `is_end` is true, since the end chunk often has nothing left to send but
+ * still tells Fulmo the session is over) and `meta` (`viewport`
  * {w, h}, `path`, `user_agent_hash`, `tid`, each dropped when malformed).
  * Anything else in the body is dropped. The inner events are passed as they
  * are: Fulmo checks them.
@@ -118,7 +120,7 @@ final class RecordingEnvelopeBuilder
         $chunkIndex = $payload['chunk_index'] ?? null;
         $isStart = $payload['is_start'] ?? false;
         $isEnd = $payload['is_end'] ?? false;
-        $events = $this->eventList($payload['events'] ?? null, packed: true);
+        $events = $this->eventList($payload['events'] ?? null, packed: true, allowEmpty: $isEnd === true);
 
         if (! is_string($sessionId) || preg_match(self::SESSION_ID_PATTERN, $sessionId) !== 1
             || ! is_int($chunkIndex) || $chunkIndex < 0 || $chunkIndex > self::MAX_CHUNK_INDEX
@@ -147,12 +149,17 @@ final class RecordingEnvelopeBuilder
      * A list of 1 to MAX_EVENTS JSON objects, else null. With $packed a
      * non-empty string is an event too: replay.js sends large rrweb events
      * compressed with @rrweb/packer, which Fulmo's sessions webhook stores and
-     * its player unpacks. Heatmap and forms events are always objects.
+     * its player unpacks. Heatmap and forms events are always objects. With
+     * $allowEmpty (a replay end chunk only) an empty list is valid too.
      *
      * @return list<array<string, mixed>|non-empty-string>|null
      */
-    private function eventList(mixed $events, bool $packed = false): ?array
+    private function eventList(mixed $events, bool $packed = false, bool $allowEmpty = false): ?array
     {
+        if ($allowEmpty && $events === []) {
+            return [];
+        }
+
         if (! is_array($events) || $events === [] || ! array_is_list($events) || count($events) > self::MAX_EVENTS) {
             return null;
         }

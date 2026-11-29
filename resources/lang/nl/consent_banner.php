@@ -32,6 +32,6 @@ return [
         'dl' => ['label' => 'Downloads', 'desc' => 'Welke bestanden gedownload worden, als onderdeel van de statistieken.'],
         'utm' => ['label' => 'Campagnebron', 'desc' => 'Via welke campagne je hier kwam, als onderdeel van de statistieken.'],
         'mk' => ['label' => 'Marketing', 'desc' => 'Laat ons en onze advertentiepartners onze advertenties meten en je relevante advertenties tonen.'],
-        'rec' => ['label' => 'Opnames en heatmaps', 'desc' => 'Klikken, scrollen en formuliergebruik, en een opname van de pagina om de site te verbeteren. Wat je invult wordt nooit vastgelegd.'],
+        'rec' => ['label' => 'Opnames en heatmaps', 'desc' => 'Klikken, scrollen en formuliergebruik, en een opname van de pagina om de site te verbeteren. Wat je in formuliervelden invult, wordt nooit vastgelegd.'],
     ],
 ];

@@ -54,7 +54,7 @@ it('queues a slimmed tier one event and answers 204', function () {
             'region' => null,
             'consent_flags' => ['v' => 3, 'a' => 1, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0, 'rec' => 0],
             'tid' => 'ab12cd34',
-            'url' => '/blog/post?utm_source=news&q=term',
+            'url' => '/blog/post?q=term',
             'ref' => 'https://www.example.org',
             'sid' => 's_abc123',
             'browser' => 'Firefox',
@@ -445,6 +445,115 @@ it('keeps utm at tier two once the site offers it', function () {
         ->and($event['qs'])->toBe(['q' => 'term', 'utm_source' => 'news', 'utm_medium' => 'mail'])
         ->and($event['utm'])->toBe(['source' => 'news', 'medium' => 'mail'])
         ->and($event['consent_flags'])->toMatchArray(['a' => 1, 'utm' => 1]);
+});
+
+it('drops the fragment and campaign keys from the url without utm, keeping other query keys', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => '/blog/post?page=2&utm_source=news&UTM_Medium=mail&utm_id=7&q=term#section']), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['tier' => 1, 'url' => '/blog/post?page=2&q=term']);
+});
+
+it('drops the query mark when only campaign keys were in the url', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => '/blog/post?utm_source=news#top']), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['url'])->toBe('/blog/post');
+});
+
+it('drops campaign keys under any name PHP would normalise to utm_', function (string $url) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => $url]), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['url'])->toBe('/blog/post?q=term');
+})->with([
+    'leading plus' => ['/blog/post?+utm_source=news&q=term'],
+    'leading encoded space' => ['/blog/post?%20utm_source=news&q=term'],
+    'dot for underscore' => ['/blog/post?utm.source=news&q=term'],
+    'encoded underscore' => ['/blog/post?utm%5Fsource=news&q=term'],
+]);
+
+it('drops a fragment that comes before the query mark, with everything after it', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => '/blog/post#top?utm_source=news&q=term']), 'v=3&a=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['url'])->toBe('/blog/post');
+});
+
+it('leaves a url without campaign keys exactly as sent, whatever the utm consent', function (array $categories, string $cookie) {
+    trackerBoot(['fulmo-forwarder.consent.categories' => $categories]);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => '/blog/post?page=2&&q=te%20rm&']), $cookie)->assertNoContent();
+
+    expect(trackerQueuedEvent()['url'])->toBe('/blog/post?page=2&&q=te%20rm&');
+})->with([
+    'utm not granted' => [['a'], 'v=3&a=1'],
+    'utm granted' => [['a', 'utm'], 'v=3&a=1&utm=1'],
+]);
+
+it('keeps a bare trailing query mark whatever the utm consent', function (array $categories, string $cookie) {
+    trackerBoot(['fulmo-forwarder.consent.categories' => $categories]);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => '/blog/post?']), $cookie)->assertNoContent();
+
+    expect(trackerQueuedEvent()['url'])->toBe('/blog/post?');
+})->with([
+    'utm not granted' => [['a'], 'v=3&a=1'],
+    'utm granted' => [['a', 'utm'], 'v=3&a=1&utm=1'],
+]);
+
+it('keeps campaign keys in the url once utm is granted, still dropping the fragment', function () {
+    trackerBoot(['fulmo-forwarder.consent.categories' => ['a', 'utm']]);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => '/blog/post?page=2&utm_source=news&q=term#section']), 'v=3&a=1&utm=1')->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['tier' => 2, 'url' => '/blog/post?page=2&utm_source=news&q=term']);
+});
+
+it('sends no url at tier zero, only the page number of the query string', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['url' => '/blog/post?page=2&utm_source=news#section', 'qs' => ['page' => '2', 'utm_source' => 'news']]))->assertNoContent();
+
+    expect(trackerQueuedEvent())->toMatchArray(['tier' => 0, 'type' => 'load', 'qs' => ['page' => '2']])
+        ->not->toHaveKey('url');
+});
+
+it('sends the exit url only with outbound consent', function (string $cookie, bool $kept) {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'exit', 'exit_reason' => 'pagehide', 'exit_url' => 'https://example.com/next']), $cookie)->assertNoContent();
+
+    $event = trackerQueuedEvent();
+
+    expect($event)->toMatchArray(['type' => 'exit', 'exit_reason' => 'pagehide'])
+        ->and($event['exit_url'] ?? null)->toBe($kept ? 'https://example.com/next' : null);
+})->with([
+    'om granted' => ['v=3&a=1&om=1', true],
+    'om refused' => ['v=3&a=1&om=0', false],
+    'om not stated' => ['v=3&a=1', false],
+]);
+
+it('sends an exit reason only when it is one of the tracker triggers', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['type' => 'exit', 'exit_reason' => 'https://example.com/next?utm_source=x']), 'v=3&a=1&om=1')->assertNoContent();
+
+    expect(trackerQueuedEvent()['exit_reason'])->toBe('');
 });
 
 it('tracks nothing identifying when analytics is not offered at all', function () {
