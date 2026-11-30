@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Testing\Fakes\QueueFake;
 use Illuminate\Testing\TestResponse;
 use Symfony\Component\HttpFoundation\Response;
 use ThreeOhEight\Fulmo\Facades\Fulmo;
@@ -34,6 +35,8 @@ const APP_GRANTED = ['v' => 3, 'a' => 1, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' 
  */
 function appBoot(array $overrides = []): void
 {
+    $GLOBALS['fulmoAppResponses'] = [];
+
     config(array_merge([
         'fulmo-forwarder.enabled' => true,
         'fulmo-forwarder.site' => APP_SITE,
@@ -136,7 +139,44 @@ function appPost(array|string $body, array $server = []): TestResponse
         'REMOTE_ADDR' => APP_VISITOR_IP,
     ], $server), fn (?string $value): bool => $value !== null);
 
-    return test()->call('POST', '/fulmo/app', [], [], [], $server, is_string($body) ? $body : (string) json_encode($body));
+    return appRecord(test()->call('POST', '/fulmo/app', [], [], [], $server, is_string($body) ? $body : (string) json_encode($body)));
+}
+
+/** Remember a response for appAssertContractShapes(). */
+function appRecord(TestResponse $response): TestResponse
+{
+    $GLOBALS['fulmoAppResponses'][] = $response;
+
+    return $response;
+}
+
+/**
+ * Check every recorded response and every queued ForwardEvent payload against
+ * the shipped schemas, then forget the responses. A 202 body must match
+ * response-accepted, a JSON error body response-error; the host middleware's
+ * own answers (401, 403, 429) and bodiless 404 or 413 are outside the contract.
+ */
+function appAssertContractShapes(): void
+{
+    $responses = $GLOBALS['fulmoAppResponses'] ?? [];
+    $GLOBALS['fulmoAppResponses'] = [];
+
+    foreach ($responses as $response) {
+        $status = $response->getStatusCode();
+        $isJson = str_contains((string) $response->headers->get('Content-Type'), 'json');
+
+        if ($status === 202) {
+            assertMatchesAppSchema($response->getContent(), 'response-accepted');
+        } elseif ($status >= 400 && $isJson && ! in_array($status, [401, 403, 429], true)) {
+            assertMatchesAppSchema($response->getContent(), 'response-error');
+        }
+    }
+
+    if (Queue::getFacadeRoot() instanceof QueueFake) {
+        foreach (appQueuedEvents() as $event) {
+            assertMatchesAppSchema($event, 'forwarded-event');
+        }
+    }
 }
 
 /** @return list<array<string, mixed>> */
