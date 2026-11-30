@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
+### Added
+
+- `POST {prefix}/app` (route `fulmo.app`, `AppEventController`): native app event batches from the Fulmo iOS and Android SDKs, per Fulmo's `docs/app-ingest.md` v1. Off by default (`app.enabled`, `FULMO_APP_ENABLED`), 404 while the tracker is off; then the host middleware in `app.middleware` (default `['throttle:60,1']`). Batches up to `app.max_events` (50) and `app.max_body_bytes` (65536, wire and gzip-decompressed). The tier comes from the app's consent claim through `ConsentFlags`, never from the app; one `ForwardEvent` per accepted event with `platform`, `app_version` and `app_build`, delivery id `sha256(principal|batch id|index)`.
+- `Fulmo::appEnabled()`, `Fulmo::appMiddleware()`, `EnsureEnabled::APP`; the global body guard covers `{prefix}/app`.
+
+### Changed
+
+- `EventBuilder::evt()` and `EventBuilder::cookielessVisitor()` are public and `MAX_PAST_MS` / `MAX_FUTURE_MS` public constants, shared with the app ingest; web behaviour is unchanged.
+- `ForwardEvent::deliver()` holds the `dispatch.mode` handling (queue, after response, sync) for both the web beacon and the app ingest.
+
 ## [0.6.2] - 2026-11-30
 
 ### Changed
@@ -211,7 +223,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.5.3...v0.6.0

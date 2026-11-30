@@ -16,6 +16,7 @@ use ThreeOhEight\Fulmo\Consent\ConsentRecordBuilder;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
 use ThreeOhEight\Fulmo\Contracts\RecordingTransport;
+use ThreeOhEight\Fulmo\Http\Controllers\AppEventController;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentConfigController;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentLogController;
 use ThreeOhEight\Fulmo\Http\Controllers\ConsentScriptController;
@@ -180,6 +181,30 @@ class Fulmo
     public function recordingEnabled(Recording $recording): bool
     {
         return $this->enabled() && (bool) config('fulmo-forwarder.'.$recording->configKey().'.enabled', false);
+    }
+
+    /**
+     * Whether the native app ingest is switched on: the tracker (enabled()),
+     * fulmo-forwarder.app.enabled (FULMO_APP_ENABLED, off by default) and a
+     * site. It gates POST {prefix}/app.
+     */
+    public function appEnabled(): bool
+    {
+        return $this->enabled() && (bool) config('fulmo-forwarder.app.enabled', false) && $this->site() !== '';
+    }
+
+    /**
+     * The host app's middleware for POST {prefix}/app
+     * (fulmo-forwarder.app.middleware), for example its guard and limiter.
+     *
+     * @return list<string>
+     */
+    public function appMiddleware(): array
+    {
+        return array_values(array_filter(
+            (array) config('fulmo-forwarder.app.middleware', ['throttle:60,1']),
+            static fn (mixed $middleware): bool => is_string($middleware) && $middleware !== '',
+        ));
     }
 
     /** The request body limit in bytes of a recording beacon: its max_body_bytes, else the default. */
@@ -358,7 +383,9 @@ class Fulmo
      * performanceEnabled() are both on. POST {prefix}/hm, {prefix}/fa and
      * {prefix}/sr (routes fulmo.heatmap, fulmo.forms, fulmo.replay) take the
      * recording beacons while recordingEnabled() says so, each with its own
-     * body limit and limiter (Recording::limiter()).
+     * body limit and limiter (Recording::limiter()). POST {prefix}/app (route
+     * fulmo.app) takes native app batches while appEnabled(), behind the
+     * middleware in fulmo-forwarder.app.middleware (docs/app-ingest.md).
      */
     public function routes(): void
     {
@@ -416,6 +443,14 @@ class Fulmo
                     ])
                     ->withoutMiddleware($without)
                     ->name('event');
+
+                Route::post('app', AppEventController::class)
+                    ->middleware([
+                        EnsureEnabled::class.':'.EnsureEnabled::APP,
+                        ...$this->appMiddleware(),
+                    ])
+                    ->withoutMiddleware($without)
+                    ->name('app');
 
                 foreach (Recording::cases() as $recording) {
                     Route::get($this->recordingScriptPath($recording), RecordingScriptController::class)

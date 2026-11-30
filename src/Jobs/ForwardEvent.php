@@ -61,6 +61,35 @@ final class ForwardEvent implements ShouldBeEncrypted, ShouldQueue
         $this->onQueue(config('fulmo-forwarder.dispatch.queue'));
     }
 
+    /**
+     * Hands the event over under fulmo-forwarder.dispatch.mode: queued (the
+     * default), after the response, or in sync mode handled here, inside the
+     * request, without the queue, so the event is never serialized. Shared
+     * by the web beacon (TrackerController) and the app ingest
+     * (AppEventController).
+     *
+     * @param  array<string, mixed>  $event
+     */
+    public static function deliver(array $event, string $deliveryId): void
+    {
+        $mode = config('fulmo-forwarder.dispatch.mode', 'queue');
+
+        if ($mode === 'sync') {
+            // Called directly, not through dispatchSync: the sync queue would serialize the job.
+            app()->call([new self($event, $deliveryId), 'handle']);
+
+            return;
+        }
+
+        if ($mode === 'after_response') {
+            self::dispatchAfterResponse($event, $deliveryId);
+
+            return;
+        }
+
+        self::dispatch($event, $deliveryId);
+    }
+
     public function handle(EventTransport $transport): void
     {
         $this->handleTransportResult(

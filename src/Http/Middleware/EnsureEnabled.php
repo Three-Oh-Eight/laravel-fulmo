@@ -16,7 +16,8 @@ use ThreeOhEight\Fulmo\Recording\Recording;
  * Fulmo::enabled()), `consent` (the banner's config and consent-log,
  * Fulmo::consentEnabled()), `any` (the config track.js and the banner
  * share, served while either is on), or `heatmap`, `forms` and `replay`
- * (a recording beacon, Fulmo::recordingEnabled()).
+ * (a recording beacon, Fulmo::recordingEnabled()), or `app` (the native app
+ * ingest, Fulmo::appEnabled()).
  */
 final class EnsureEnabled
 {
@@ -32,6 +33,9 @@ final class EnsureEnabled
 
     public const string REPLAY = 'replay';
 
+    /** The native app ingest, Fulmo::appEnabled(). */
+    public const string APP = 'app';
+
     public function __construct(private readonly Fulmo $fulmo) {}
 
     public function handle(Request $request, Closure $next, string $side = self::TRACKER): Response
@@ -42,6 +46,7 @@ final class EnsureEnabled
             self::HEATMAP => $this->fulmo->recordingEnabled(Recording::Heatmap),
             self::FORMS => $this->fulmo->recordingEnabled(Recording::Forms),
             self::REPLAY => $this->fulmo->recordingEnabled(Recording::Replay),
+            self::APP => $this->fulmo->appEnabled(),
             default => $this->fulmo->enabled(),
         };
 
