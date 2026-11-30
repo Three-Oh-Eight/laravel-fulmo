@@ -31,7 +31,7 @@ use Throwable;
  * dispatch.mode applies as for the page-view beacon (TrackerController).
  *
  * The answer is silent: 204 for every beacon, kept, refused for consent,
- * malformed or failing to forward. 404 while the feature is off
+ * malformed, flagged `is_bot` or failing to forward. 404 while the feature is off
  * (EnsureEnabled), 413 when Content-Length already declares more than its
  * max_body_bytes (GuardFulmoBodySize, RejectOversizedBody) or, after the
  * consent check, when the envelope would exceed Fulmo's body cap for the

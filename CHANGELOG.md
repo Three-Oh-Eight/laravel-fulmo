@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Re-vendored `fulmo-track.min.js`, `fulmo-heatmap.min.js`, `fulmo-forms.min.js` and `fulmo-replay.min.js` from Fulmo (built 2026-11-30): the recording scripts no longer start in a bot browser. `public/VERSION` updated.
+- `POST {prefix}/hm`, `{prefix}/fa` and `{prefix}/sr` drop a beacon flagged `is_bot: true` (the page-view flag) instead of forwarding it, still answering 204.
+
 ## [0.6.1] - 2026-11-29
 
 ### Added
