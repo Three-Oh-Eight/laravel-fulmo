@@ -24,7 +24,10 @@ use ThreeOhEight\Fulmo\Recording\Recording;
  * still tells Fulmo the session is over) and `meta` (`viewport`
  * {w, h}, `path`, `user_agent_hash`, `tid`, each dropped when malformed).
  * Anything else in the body is dropped. The inner events are passed as they
- * are: Fulmo checks them.
+ * are: Fulmo checks them. A body flagged `is_bot: true` (the same flag
+ * EventBuilder honours on a page view) yields no envelope at all: Fulmo drops
+ * a bot's recording, so it is never forwarded and `is_bot` never appears in
+ * an envelope. Fulmo's trackers already refuse to record in a bot browser.
  *
  * The server fields are written after that, so the browser can override none
  * of them: `endpoint`, `s` (fulmo-forwarder.site), `country`, `region`, `gpc`
@@ -63,6 +66,12 @@ final class RecordingEnvelopeBuilder
         $payload = json_decode($body, true, self::JSON_DEPTH);
 
         if (! is_array($payload) || array_is_list($payload)) {
+            return null;
+        }
+
+        // The page-view beacon's bot flag (EventBuilder): Fulmo never records
+        // a bot, so its beacon is dropped here instead of forwarded.
+        if (($payload['is_bot'] ?? null) === true) {
             return null;
         }
 

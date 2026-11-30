@@ -154,6 +154,44 @@ it('drops a string event for heatmap and forms', function (string $path) {
     Queue::assertNothingPushed();
 })->with(['hm', 'fa']);
 
+it('answers 204 and forwards nothing for a beacon flagged as a bot', function (string $path) {
+    recordingBoot();
+    Queue::fake();
+
+    recordingPost($path, recordingBody($path, ['is_bot' => true]))->assertNoContent();
+
+    Queue::assertNothingPushed();
+})->with(['hm', 'fa', 'sr']);
+
+it('sends nothing to Fulmo for a bot beacon in sync mode', function () {
+    app()->instance(RecordingTransport::class, new class implements RecordingTransport
+    {
+        public function sendRecording(Recording $recording, array $envelope, string $deliveryId): TransportResult
+        {
+            throw new RuntimeException('must not be called');
+        }
+    });
+    recordingBoot(['fulmo-forwarder.dispatch.mode' => 'sync']);
+    Log::spy();
+
+    recordingPost('sr', recordingBody('sr', ['is_bot' => true]))->assertNoContent();
+
+    Log::shouldNotHaveReceived('error');
+});
+
+it('forwards a beacon without is_bot when the flag is not true', function (mixed $flag) {
+    recordingBoot();
+    Queue::fake();
+
+    recordingPost('hm', recordingBody('hm', ['is_bot' => $flag]))->assertNoContent();
+
+    expect(recordingQueuedJob()->envelope())->not->toHaveKeys(['is_bot', 'ua', 'ip', 'user_agent']);
+})->with([
+    'false' => [false],
+    'a string' => ['true'],
+    'one' => [1],
+]);
+
 it('answers 413 when the envelope would exceed Fulmo\'s body cap', function (string $path, array $body) {
     recordingBoot([
         'fulmo-forwarder.heatmap.max_body_bytes' => 2_000_000,
