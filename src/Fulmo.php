@@ -26,6 +26,7 @@ use ThreeOhEight\Fulmo\Http\Controllers\RecordingScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerScriptController;
 use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
+use ThreeOhEight\Fulmo\Http\Middleware\ExpectsJson;
 use ThreeOhEight\Fulmo\Http\Middleware\RejectOversizedBody;
 use ThreeOhEight\Fulmo\Recording\Recording;
 use ThreeOhEight\Fulmo\Tracker\ScriptVersion;
@@ -384,8 +385,9 @@ class Fulmo
      * {prefix}/sr (routes fulmo.heatmap, fulmo.forms, fulmo.replay) take the
      * recording beacons while recordingEnabled() says so, each with its own
      * body limit and limiter (Recording::limiter()). POST {prefix}/app (route
-     * fulmo.app) takes native app batches while appEnabled(), behind the
-     * middleware in fulmo-forwarder.app.middleware (docs/app-ingest.md).
+     * fulmo.app) takes native app batches while appEnabled(), behind
+     * ExpectsJson and the middleware in fulmo-forwarder.app.middleware
+     * (docs/app-ingest.md), so a host guard answers 401 JSON, never a redirect.
      */
     public function routes(): void
     {
@@ -447,6 +449,7 @@ class Fulmo
                 Route::post('app', AppEventController::class)
                     ->middleware([
                         EnsureEnabled::class.':'.EnsureEnabled::APP,
+                        ExpectsJson::class,
                         ...$this->appMiddleware(),
                     ])
                     ->withoutMiddleware($without)

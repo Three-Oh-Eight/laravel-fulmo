@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-30
+
+### Added
+
+- Ships the app ingest JSON Schemas in `resources/schemas/app-ingest/` (batch, headers, `response-accepted`, `response-error`, `forwarded-event`, plus valid and invalid examples), byte-identical copies of Fulmo's `docs/schemas/app-ingest/`.
+
+### Changed
+
+- `POST {prefix}/app` is always a JSON API route: the new `ExpectsJson` middleware sets `Accept: application/json` after the 404 check and before `app.middleware`, and the service provider prepends it to the middleware priority, so the host's `Authenticate` (or limiter) cannot be sorted ahead of it, also inside a middleware group. A guard that redirects guests to a login page answers 401 JSON there instead of a 302, without `shouldRenderJsonWhen()` in the host's `bootstrap/app.php`. Other routes are unaffected.
+- `EnsureEnabled` now runs before the host middleware in the priority list, so a disabled app route answers 404 also inside middleware groups, before any host `Authenticate` or limiter can answer 401 or 429.
+
+### Tests
+
+- `SwiftWireFixtureTest`: the Swift SDK's recorded wire batches (`tests/fixtures/sdk-wire/swift/`: tier 0, tier 1, gzip) are posted to `POST {prefix}/app` and checked against the contract.
+- `KotlinWireFixtureTest`: the Kotlin SDK's recorded wire batches (`tests/fixtures/sdk-wire/kotlin/`: tier 0, tier 1, gzip) are posted to `POST {prefix}/app` and checked against the contract.
+- Schema checks (`opis/json-schema`, dev only, helper `assertMatchesAppSchema()`): the shipped examples, the Swift wire bodies and headers, and in `AppIngestTest` and `SwiftWireFixtureTest` every 202 body, JSON error body and queued forwarded event.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added
@@ -223,7 +240,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.0...v0.6.1

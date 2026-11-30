@@ -511,7 +511,7 @@ The limits are also enforced by `routes.global_body_guard` before the body is pa
 
 ## Native apps
 
-`POST {prefix}/app` takes event batches from the Fulmo iOS and Android SDKs and forwards one Fulmo event per accepted app event, through the same `ForwardEvent` job, transport and `dispatch.mode` as the web beacon. The contract (batch body, screen path rules, consent, response codes, SDK behaviour) is Fulmo's `docs/app-ingest.md`. Off by default:
+`POST {prefix}/app` takes event batches from the Fulmo iOS and Android SDKs and forwards one Fulmo event per accepted app event, through the same `ForwardEvent` job, transport and `dispatch.mode` as the web beacon. The contract (batch body, screen path rules, consent, response codes, SDK behaviour) is Fulmo's `docs/app-ingest.md`; its JSON Schemas (batch, headers, 202 body, error body, forwarded event, with valid and invalid examples) ship in `resources/schemas/app-ingest/`. Off by default:
 
 ```env
 FULMO_APP_ENABLED=true
@@ -529,6 +529,7 @@ FULMO_APP_ENABLED=true
 - A screen path names a template (`/rides/detail`), never an instance: `/rides/8412`, hex or UUID segments, queries and uppercase are rejected per event, never rewritten.
 - The authenticated user is used by your middleware only. Its identifier enters the delivery id hash (`sha256(user id|X-Fulmo-Batch-Id|index)`, so a retried batch overwrites instead of double counting) and is never forwarded or logged.
 - The response is `202 {"accepted", "discarded", "rejected", "rejected_count"}` for a valid batch, a JSON error otherwise, and 503 `unavailable` when forwarding failed (the SDK retries; the delivery ids make that safe).
+- The route is always a JSON API route: the package sets `Accept: application/json` on it ahead of your middleware (`ExpectsJson`, first in the middleware priority), so a guard that redirects guests to your login page answers `401 {"message": "Unauthenticated."}` there instead of a 302, with or without an `Accept` header from the SDK. You do not need `shouldRenderJsonWhen()` in `bootstrap/app.php` for this route; your other routes are unaffected.
 
 ## Privacy and security notes
 

@@ -15,6 +15,8 @@ use ThreeOhEight\Fulmo\Console\ForwardConsentProofs;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
 use ThreeOhEight\Fulmo\Contracts\RecordingTransport;
+use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
+use ThreeOhEight\Fulmo\Http\Middleware\ExpectsJson;
 use ThreeOhEight\Fulmo\Http\Middleware\GuardFulmoBodySize;
 use ThreeOhEight\Fulmo\Tracker\ScriptVersion;
 use ThreeOhEight\Fulmo\Transport\HttpTransport;
@@ -62,6 +64,16 @@ class FulmoServiceProvider extends ServiceProvider
                 }
             });
         }
+
+        // First in the priority list (EnsureEnabled, then ExpectsJson), so the sorter never moves the
+        // host's Authenticate or limiter (both in the list) ahead of them, also when Fulmo::routes()
+        // sits inside a middleware group. A disabled app route answers 404 before any 401.
+        $this->callAfterResolving(HttpKernel::class, static function (HttpKernel $kernel): void {
+            if ($kernel instanceof Kernel) {
+                $kernel->prependToMiddlewarePriority(ExpectsJson::class);
+                $kernel->prependToMiddlewarePriority(EnsureEnabled::class);
+            }
+        });
 
         if ($this->app->runningInConsole()) {
             $this->commands([

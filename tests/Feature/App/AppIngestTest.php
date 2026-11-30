@@ -25,9 +25,13 @@ beforeEach(function () {
 });
 
 afterEach(function () {
-    $this->travelBack();
-    TrustProxies::flushState();
-    Request::setTrustedProxies([], -1);
+    try {
+        appAssertContractShapes();
+    } finally {
+        $this->travelBack();
+        TrustProxies::flushState();
+        Request::setTrustedProxies([], -1);
+    }
 });
 
 it('accepts a tier 1 batch and forwards one event per app event in the contract shape', function () {
