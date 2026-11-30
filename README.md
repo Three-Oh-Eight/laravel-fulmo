@@ -72,6 +72,7 @@ Fulmo::routes();
 | `fulmo.consent.script` | `GET {consent_prefix}/consent.js` | The bundled consent banner, while the consent side is on |
 | `fulmo.consent.config` | `GET {consent_prefix}/config` | Banner configuration, resolved per visitor geo |
 | `fulmo.consent.log` | `POST {consent_prefix}/consent-log` | Consent proof from the banner |
+| `fulmo.app` | `POST {prefix}/app` | Native app event batches (iOS and Android SDKs), see [Native apps](#native-apps) |
 
 With the defaults these are `/fulmo/e`, `/fulmo/config`, `/consent/config` and `/consent/consent-log`.
 
@@ -507,6 +508,27 @@ A published config keeps the limits it was published with; change them there. A 
 The limits are also enforced by `routes.global_body_guard` before the body is parsed (see `routes`).
 
 **Queue size.** Recordings are delivered by `ThreeOhEight\Fulmo\Jobs\ForwardRecording` through a `RecordingTransport` (`Fulmo::transportUsing()` takes it as an optional third closure), under the same `dispatch` settings as events. The job holds the envelope gzipped and is encrypted, so a replay chunk can still be large in the queue store. Amazon SQS caps a message at 256 KiB: with SQS use `dispatch.mode` `after_response`, which runs the job in the same process without queueing it. There is no separate config key for the job size.
+
+## Native apps
+
+`POST {prefix}/app` takes event batches from the Fulmo iOS and Android SDKs and forwards one Fulmo event per accepted app event, through the same `ForwardEvent` job, transport and `dispatch.mode` as the web beacon. The contract (batch body, screen path rules, consent, response codes, SDK behaviour) is Fulmo's `docs/app-ingest.md`. Off by default:
+
+```env
+FULMO_APP_ENABLED=true
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `app.enabled` | `env('FULMO_APP_ENABLED', false)` | The route answers 404 while off, or while the tracker (`enabled`) is off or `site` is empty. |
+| `app.middleware` | `['throttle:60,1']` | Your guard and limiter for the route, run after the 404 check, for example `['auth:api', 'throttle:api']`. |
+| `app.max_body_bytes` | `65536` | Cap on the wire body and on the gzip-decompressed body (413 `body_too_large`). |
+| `app.max_events` | `50` | Events per batch (413 `too_many_events`). |
+
+- The tier is never taken from the app. Its `consent` claim is turned into a `fulmo_consent` cookie and resolved by the same rules as a web beacon (`consent.categories`, `consent.max_tier`), so it can only be lowered; no claim is tier 0 under every strategy.
+- At tier 0 a screen is forwarded as a bare `load` and custom events are discarded; `ip` and `ua` are sent only with `consent.cookieless_visitor_hash` on, never at tier 1 or up.
+- A screen path names a template (`/rides/detail`), never an instance: `/rides/8412`, hex or UUID segments, queries and uppercase are rejected per event, never rewritten.
+- The authenticated user is used by your middleware only. Its identifier enters the delivery id hash (`sha256(user id|X-Fulmo-Batch-Id|index)`, so a retried batch overwrites instead of double counting) and is never forwarded or logged.
+- The response is `202 {"accepted", "discarded", "rejected", "rejected_count"}` for a valid batch, a JSON error otherwise, and 503 `unavailable` when forwarding failed (the SDK retries; the delivery ids make that safe).
 
 ## Privacy and security notes
 

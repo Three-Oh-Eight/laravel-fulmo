@@ -294,6 +294,32 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Native apps
+    |--------------------------------------------------------------------------
+    |
+    | POST {prefix}/app takes event batches from the Fulmo iOS and Android
+    | SDKs (contract: Fulmo's docs/app-ingest.md) and forwards one event per
+    | accepted app event, like the web beacon. Off by default, and only with
+    | the tracker on; 404 otherwise. middleware is the host app's guard and
+    | limiter for the route, for example ['auth:api', 'throttle:api']; the
+    | authenticated user is used for access control only and never
+    | forwarded. max_body_bytes caps the wire body and the decompressed
+    | body, max_events the events per batch.
+    |
+    */
+
+    'app' => [
+        'enabled' => (bool) env('FULMO_APP_ENABLED', false),
+
+        'middleware' => ['throttle:60,1'],
+
+        'max_body_bytes' => 65536,
+
+        'max_events' => 50,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Banner
     |--------------------------------------------------------------------------
     |

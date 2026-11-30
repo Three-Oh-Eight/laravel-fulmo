@@ -76,10 +76,10 @@ final class EventBuilder
     /** track.js's exit triggers; any other `exit_reason` is sent as ''. */
     private const array EXIT_REASONS = ['pagehide', 'visibilityhidden', 'beforeunload', 'unload'];
 
-    /** A client clock may be an hour behind or five minutes ahead. */
-    private const int MAX_PAST_MS = 3_600_000;
+    /** A client clock may be an hour behind or five minutes ahead (also the app ingest window, AppEventBuilder). */
+    public const int MAX_PAST_MS = 3_600_000;
 
-    private const int MAX_FUTURE_MS = 300_000;
+    public const int MAX_FUTURE_MS = 300_000;
 
     private const int MAX_EVENT_PROPS = 20;
 
@@ -306,7 +306,7 @@ final class EventBuilder
      *
      * @return array{ip?: string, ua?: string}
      */
-    private function cookielessVisitor(Request $request): array
+    public function cookielessVisitor(Request $request): array
     {
         $ip = (string) $request->ip();
 
@@ -418,11 +418,12 @@ final class EventBuilder
     /**
      * track.js's own event shape: a name of word characters, dots and dashes
      * and up to twenty scalar props. A prop that holds a URL (urlProp()) is
-     * reduced by propUrl() and left out when that gives nothing.
+     * reduced by propUrl() and left out when that gives nothing. Shared with
+     * the app ingest (AppEventBuilder), so both apply the same caps.
      *
      * @return array{name: string, props: array<string, string|int|float|bool>}|null
      */
-    private function evt(mixed $value): ?array
+    public function evt(mixed $value): ?array
     {
         if (! is_array($value) || ! is_string($value['name'] ?? null) || preg_match('/^[A-Za-z0-9_.-]{1,255}$/', $value['name']) !== 1) {
             return null;

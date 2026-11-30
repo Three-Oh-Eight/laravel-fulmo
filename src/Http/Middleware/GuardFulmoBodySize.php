@@ -7,6 +7,7 @@ namespace ThreeOhEight\Fulmo\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use ThreeOhEight\Fulmo\App\AppBatchReader;
 use ThreeOhEight\Fulmo\Consent\ConsentRecordBuilder;
 use ThreeOhEight\Fulmo\Fulmo;
 use ThreeOhEight\Fulmo\Recording\Recording;
@@ -52,6 +53,7 @@ final class GuardFulmoBodySize
             self::normalise($tracker.'/hm') => $fulmo->recordingMaxBodyBytes(Recording::Heatmap),
             self::normalise($tracker.'/fa') => $fulmo->recordingMaxBodyBytes(Recording::Forms),
             self::normalise($tracker.'/sr') => $fulmo->recordingMaxBodyBytes(Recording::Replay),
+            self::normalise($tracker.'/app') => app(AppBatchReader::class)->maxBodyBytes(),
         ];
     }
 

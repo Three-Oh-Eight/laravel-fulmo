@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace ThreeOhEight\Fulmo\Http\Controllers;
 
-use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
@@ -34,7 +33,7 @@ use Throwable;
  */
 final class TrackerController
 {
-    public function __invoke(Request $request, EventBuilder $builder, Container $container): Response
+    public function __invoke(Request $request, EventBuilder $builder): Response
     {
         $maxBytes = (int) config('fulmo-forwarder.routes.max_body_bytes', 16384);
         $body = $this->boundedBody($request, $maxBytes);
@@ -47,7 +46,7 @@ final class TrackerController
             $event = $builder->build($request);
 
             if ($event !== null) {
-                $this->forward($container, $event, (string) Str::uuid());
+                ForwardEvent::deliver($event, (string) Str::uuid());
             }
         } catch (Throwable $e) {
             // Class and code only: an in-process transport's message (a query
@@ -77,28 +76,5 @@ final class TrackerController
         $body = stream_get_contents($stream, $maxBytes + 1);
 
         return is_string($body) && strlen($body) <= $maxBytes ? $body : null;
-    }
-
-    /**
-     * @param  array<string, mixed>  $event
-     */
-    private function forward(Container $container, array $event, string $deliveryId): void
-    {
-        $mode = config('fulmo-forwarder.dispatch.mode', 'queue');
-
-        if ($mode === 'sync') {
-            // Called directly, not through dispatchSync: the sync queue would serialize the job.
-            $container->call([new ForwardEvent($event, $deliveryId), 'handle']);
-
-            return;
-        }
-
-        if ($mode === 'after_response') {
-            ForwardEvent::dispatchAfterResponse($event, $deliveryId);
-
-            return;
-        }
-
-        ForwardEvent::dispatch($event, $deliveryId);
     }
 }
