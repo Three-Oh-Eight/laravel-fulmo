@@ -12,6 +12,7 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\View\Compilers\BladeCompiler;
 use ThreeOhEight\Fulmo\Consent\ConsentCookie;
 use ThreeOhEight\Fulmo\Console\ForwardConsentProofs;
+use ThreeOhEight\Fulmo\Console\InstallProvider;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
 use ThreeOhEight\Fulmo\Contracts\EventTransport;
 use ThreeOhEight\Fulmo\Contracts\RecordingTransport;
@@ -78,7 +79,13 @@ class FulmoServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 ForwardConsentProofs::class,
+                InstallProvider::class,
             ]);
+
+            // The app's own FulmoServiceProvider; fulmo:provider also registers it and sets the namespace.
+            $this->publishes([
+                InstallProvider::STUB => app_path('Providers/FulmoServiceProvider.php'),
+            ], 'fulmo-provider');
 
             $this->publishes([
                 __DIR__.'/../config/fulmo-forwarder.php' => config_path('fulmo-forwarder.php'),

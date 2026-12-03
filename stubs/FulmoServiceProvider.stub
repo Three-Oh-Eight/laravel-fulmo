@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Providers;
+
+use Illuminate\Http\Request;
+use ThreeOhEight\Fulmo\FulmoApplicationServiceProvider;
+
+class FulmoServiceProvider extends FulmoApplicationServiceProvider
+{
+    /**
+     * Bootstrap any application services.
+     */
+    public function boot(): void
+    {
+        parent::boot();
+
+        //
+    }
+
+    /**
+     * Determine whether the visitor of this request is left out of the numbers.
+     *
+     * Excluded visitors get no tracker scripts and their beacons are dropped;
+     * the consent banner still shows.
+     */
+    protected function exclude(Request $request): bool
+    {
+        // return $request->user()?->isAdmin() ?? false;
+
+        return false;
+    }
+}

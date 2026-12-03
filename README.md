@@ -38,6 +38,7 @@ php artisan vendor:publish --tag=fulmo-views
 | `fulmo-migrations` | `database/migrations` (the `consent_outbox` table) |
 | `fulmo-lang` | `lang/vendor/fulmo` |
 | `fulmo-views` | `resources/views/vendor/fulmo` |
+| `fulmo-provider` | `app/Providers/FulmoServiceProvider.php` (prefer `php artisan fulmo:provider`, see [Excluding visitors](#excluding-visitors)) |
 | `fulmo-assets` | Deprecated since 0.6.1: `public/vendor/fulmo` (a copy of the consent bundle and `VERSION`) that nothing references any more |
 
 No JavaScript has to be published: every script is served by the package's own routes (see [One call for every script](#one-call-for-every-script)), so `composer update` alone ships new JavaScript. The migrations are publish-only and are never loaded automatically: run `php artisan migrate` after publishing them if you use the `outbox` consent proof mode (the default).
@@ -340,7 +341,32 @@ Configure the banner through the `banner` block. The shipped texts are in Englis
 
 ## Excluding visitors
 
-Your own admins and staff can be left out of the numbers. Register a callback in a service provider's `boot()`; it receives the request and returns `true` for a visitor who must not be measured:
+Your own admins and staff can be left out of the numbers. Like Horizon's gate, the app gets its own provider with an empty method to fill in per site:
+
+```bash
+php artisan fulmo:provider
+```
+
+This writes `app/Providers/FulmoServiceProvider.php` (in your app's namespace) and registers it in `bootstrap/providers.php`. An existing file is kept; `--force` overwrites it. `php artisan vendor:publish --tag=fulmo-provider` only copies the file, and then you register the provider yourself. The provider extends `ThreeOhEight\Fulmo\FulmoApplicationServiceProvider`; override `exclude()` to return `true` for a visitor who must not be measured:
+
+```php
+namespace App\Providers;
+
+use Illuminate\Http\Request;
+use ThreeOhEight\Fulmo\FulmoApplicationServiceProvider;
+
+class FulmoServiceProvider extends FulmoApplicationServiceProvider
+{
+    protected function exclude(Request $request): bool
+    {
+        return $request->user()?->isAdmin() ?? false;
+    }
+}
+```
+
+The default `exclude()` returns `false`, so a freshly published provider measures everyone. Its `boot()` hands `exclude()` to `Fulmo::excludeUsing()`; call `parent::boot()` when you override `boot()`.
+
+Without the provider, register a callback yourself in any service provider's `boot()`:
 
 ```php
 use Illuminate\Http\Request;
@@ -348,14 +374,16 @@ use ThreeOhEight\Fulmo\Facades\Fulmo;
 
 public function boot(): void
 {
-    Fulmo::excludeUsing(fn (Request $request) => $request->user()?->isAdmin() ?? false);
+    Fulmo::excludeUsing(fn (Request $request): bool => $request->user()?->isAdmin() ?? false);
 }
 ```
 
+Or, with a cached config, name an invokable class in `exclude.resolver` (see below). All three end up in the same check.
+
 For an excluded visitor the scripts component renders no inline loader, so no `track.js`, no performance module (`data-perf`) and no heatmap, form analytics or replay script. The consent bundle still renders while `consent.enabled` is on, so you see the banner your visitors see, and a consent proof is still accepted. With the consent side off nothing renders at all.
 
-- The callback is called through the container, so it may type-hint `Request` or anything else it needs. It runs at most once per request (the answer is kept on the request), and only while the tracker is on. An exception it throws is not caught.
-- With a cached config use `exclude.resolver` instead: an invokable class name, called the same way. A callback set with `Fulmo::excludeUsing()` wins over it; `Fulmo::excludeUsing(null)` removes the callback.
+- The callback is called through the container, so it may type-hint `Request` or anything else it needs. The request reaches it only through a parameter type-hinted `Request` or named `$request`; any other untyped parameter fails to resolve. It runs at most once per request (the answer is kept on the request), and only while the tracker is on. An exception it throws is not caught.
+- With a cached config use `exclude.resolver` instead: an invokable class name, called the same way. A callback set with `Fulmo::excludeUsing()` (the app provider sets one too) wins over it; the last `excludeUsing()` call wins over an earlier one, and `Fulmo::excludeUsing(null)` removes the callback.
 - `Fulmo::excluded()` answers the question for the current request (or the one you pass), and `Fulmo::shouldTrack()` is `Fulmo::trackerEnabled()` and not excluded. `trackerEnabled()` itself stays config only. Use `shouldTrack()` in a hand-written tag.
 - As a safety net, `POST {prefix}/e`, `{prefix}/app` and `{prefix}/hm|fa|sr` answer 204 and forward nothing for an excluded visitor (`DropExcludedVisitors`, after the 404 check, the body limit, the limiter and your app middleware). That check only knows the user when those routes run with a session or a guard: mounted outside the `web` group (the default, see [Routes](#routes)), or with `StartSession` in `routes.without_middleware`, `$request->user()` is null there and the beacons of a page that still carries the loader (a cached page, an open tab) are forwarded. The scripts component is the check that counts. `POST {prefix}/app` runs your `app.middleware`, so a guard there makes the user known.
 - The consent routes and the script `GET`s are never affected.
