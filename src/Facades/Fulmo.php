@@ -14,6 +14,9 @@ use Illuminate\Support\Facades\Facade;
  * @method static string scriptUrl() The bare track.js URL: script_url, else {prefix}/track.js.
  * @method static string trackerScriptUrl() scriptUrl() with ?v= (the bundled file's content hash, or the version Fulmo publishes for an external script_url) when one is known.
  * @method static bool trackerEnabled() enabled() plus a site; renders the loader, decides cspSources().
+ * @method static bool shouldTrack() trackerEnabled() and not excluded(); renders the loader (track.js, perf, recordings).
+ * @method static void excludeUsing(?\Closure $callback) Exclude visitors from measurement; the callback gets the request and wins over exclude.resolver; null removes it.
+ * @method static bool excluded(?\Illuminate\Http\Request $request = null) Whether the visitor is excluded, memoized per request; false without a resolver.
  * @method static bool performanceEnabled()
  * @method static bool recordingEnabled(\ThreeOhEight\Fulmo\Recording\Recording $recording) The tracker plus that feature's enabled switch; gates POST {prefix}/hm|fa|sr.
  * @method static int recordingMaxBodyBytes(\ThreeOhEight\Fulmo\Recording\Recording $recording) The feature's max_body_bytes, else its default.

@@ -13,7 +13,9 @@
        itself from the consent config route, whose answer follows the
        visitor's geo (ConsentStrategy).
 
-    2. The inline loader, while the tracker is on (enabled, plus a site). It
+    2. The inline loader, while the tracker is on (enabled, plus a site) and
+       the visitor is not excluded (Fulmo::shouldTrack(), Fulmo::excludeUsing()
+       or exclude.resolver); an excluded visitor still gets the bundle. It
        waits for the bundle, so without the bundle it injects nothing, and
        before a choice it injects only what the strategy default allows.
        The bundle reports a choice through FulmoConsent.onConsent on every
@@ -44,12 +46,12 @@
     injected script the loader's nonce.
 --}}
 @php($fulmo = app(\ThreeOhEight\Fulmo\Fulmo::class))
-@if (($fulmo->consentEnabled() || $fulmo->trackerEnabled()) && $fulmo->claimScripts())
+@if (($fulmo->consentEnabled() || $fulmo->shouldTrack()) && $fulmo->claimScripts())
     @php($fulmoNonce = $fulmo->cspNonce())
     @if ($fulmo->consentEnabled())
         <script src="{{ $fulmo->consentScriptUrl() }}" defer data-site="{{ $fulmo->site() }}" data-base="{{ $fulmo->consentBase() }}" data-auto @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif></script>
     @endif
-    @if ($fulmo->trackerEnabled())
+    @if ($fulmo->shouldTrack())
         @php($fulmoPerf = $fulmo->performanceScriptUrl())
         <script data-fulmo-tracker @if ($fulmoNonce) nonce="{{ $fulmoNonce }}" @endif>
             (function () {

@@ -202,6 +202,12 @@ A plain `http://` URL is refused outside the `local` and `testing` environments,
 
 Default `null`. See [Blade component and CSP nonce](#blade-component-and-csp-nonce).
 
+### `exclude`
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `resolver` | `null` | An invokable class name (resolved from the container) or other callable that returns `true` for a visitor who must not be measured. `Fulmo::excludeUsing()` wins over it. See [Excluding visitors](#excluding-visitors). |
+
 ## Dispatch modes
 
 `dispatch.mode` decides when a beacon is delivered. The beacon endpoint always answers 204, whatever happens.
@@ -258,7 +264,7 @@ Place one call in the `<head>` of every visitor layout:
 | Script | Route | Rendered while | Loaded |
 |--------|-------|----------------|--------|
 | Consent bundle | `GET {consent_prefix}/consent.js` | `consent.enabled` | at once, as a `defer` tag |
-| `track.js` | `GET {prefix}/track.js` (or `script_url`) | `enabled` and a `site` | after the Analytics (`a`) grant |
+| `track.js` | `GET {prefix}/track.js` (or `script_url`) | `enabled` and a `site`, for a visitor who is not [excluded](#excluding-visitors) | after the Analytics (`a`) grant |
 | Performance module | `GET {prefix}/perf.js` | also `performance.enabled` | by `track.js` from `data-perf`, when consent was stored before the page started |
 | Heatmaps, form analytics, session replay | `GET {prefix}/heatmap.js`, `forms.js`, `replay.js` | also `heatmap.enabled`, `forms.enabled`, `replay.enabled` | after the Analytics and Recordings (`a` and `rec`) grant |
 
@@ -331,6 +337,28 @@ The bundle tag is deferred, so `FulmoConsent` exists only from `DOMContentLoaded
 ### Banner and languages
 
 Configure the banner through the `banner` block. The shipped texts are in English (`en`), Dutch (`nl`), German (`de`) and French (`fr`), in `resources/lang/{locale}/consent_banner.php`. Publish `fulmo-lang` to override them. Which banner type a visitor sees follows their geo regime.
+
+## Excluding visitors
+
+Your own admins and staff can be left out of the numbers. Register a callback in a service provider's `boot()`; it receives the request and returns `true` for a visitor who must not be measured:
+
+```php
+use Illuminate\Http\Request;
+use ThreeOhEight\Fulmo\Facades\Fulmo;
+
+public function boot(): void
+{
+    Fulmo::excludeUsing(fn (Request $request) => $request->user()?->isAdmin() ?? false);
+}
+```
+
+For an excluded visitor the scripts component renders no inline loader, so no `track.js`, no performance module (`data-perf`) and no heatmap, form analytics or replay script. The consent bundle still renders while `consent.enabled` is on, so you see the banner your visitors see, and a consent proof is still accepted. With the consent side off nothing renders at all.
+
+- The callback is called through the container, so it may type-hint `Request` or anything else it needs. It runs at most once per request (the answer is kept on the request), and only while the tracker is on. An exception it throws is not caught.
+- With a cached config use `exclude.resolver` instead: an invokable class name, called the same way. A callback set with `Fulmo::excludeUsing()` wins over it; `Fulmo::excludeUsing(null)` removes the callback.
+- `Fulmo::excluded()` answers the question for the current request (or the one you pass), and `Fulmo::shouldTrack()` is `Fulmo::trackerEnabled()` and not excluded. `trackerEnabled()` itself stays config only. Use `shouldTrack()` in a hand-written tag.
+- As a safety net, `POST {prefix}/e`, `{prefix}/app` and `{prefix}/hm|fa|sr` answer 204 and forward nothing for an excluded visitor (`DropExcludedVisitors`, after the 404 check, the body limit, the limiter and your app middleware). That check only knows the user when those routes run with a session or a guard: mounted outside the `web` group (the default, see [Routes](#routes)), or with `StartSession` in `routes.without_middleware`, `$request->user()` is null there and the beacons of a page that still carries the loader (a cached page, an open tab) are forwarded. The scripts component is the check that counts. `POST {prefix}/app` runs your `app.middleware`, so a guard there makes the user known.
+- The consent routes and the script `GET`s are never affected.
 
 ## Custom transports
 

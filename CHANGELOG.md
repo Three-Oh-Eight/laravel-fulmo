@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
+### Added
+
+- Excluding visitors from measurement, for example a site's own staff: `Fulmo::excludeUsing(?Closure $callback)` (the callback gets the request through the container; `null` removes it) and the config key `exclude.resolver` (an invokable class name, for cached configs; the closure wins). `Fulmo::excluded(?Request $request = null)` answers once per request (memoized on the request attribute `Fulmo::EXCLUDED_ATTRIBUTE`, a throwing resolver is not caught, a non-callable `exclude.resolver` throws), and `Fulmo::shouldTrack()` is `trackerEnabled()` and not `excluded()`.
+- `DropExcludedVisitors` middleware, last on `POST {prefix}/e`, `{prefix}/app` and `{prefix}/hm|fa|sr`: 204 and nothing forwarded for an excluded visitor. It sees a user only where those routes run with a session or a guard. The consent routes and the script `GET`s are untouched.
+
+### Changed
+
+- The scripts component renders the inline loader (track.js, `data-perf`, recording scripts) only while `Fulmo::shouldTrack()`; the consent bundle still depends on `consent.enabled` alone. Without an exclusion resolver the output is unchanged.
+
 ## [0.7.1] - 2026-11-30
 
 ### Added
@@ -240,7 +251,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.1...v0.6.2

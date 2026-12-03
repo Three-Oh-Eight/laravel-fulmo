@@ -352,4 +352,23 @@ return [
 
     'csp_nonce' => null,
 
+    /*
+    |--------------------------------------------------------------------------
+    | Excluded visitors
+    |--------------------------------------------------------------------------
+    |
+    | resolver is null, or an invokable class name (resolved from the
+    | container) or other callable, called once per request with the request
+    | (type-hint Request); true excludes the visitor from measurement: no
+    | track.js, performance or recording scripts, and their beacons are
+    | dropped where the routes run with a session. The consent banner still
+    | renders. Fulmo::excludeUsing() in a service provider does the same with
+    | a closure and wins over this key; use this key when the config is cached.
+    |
+    */
+
+    'exclude' => [
+        'resolver' => null,
+    ],
+
 ];

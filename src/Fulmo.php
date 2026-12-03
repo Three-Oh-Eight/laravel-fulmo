@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
+use InvalidArgumentException;
 use ThreeOhEight\Fulmo\Consent\ConsentRateKey;
 use ThreeOhEight\Fulmo\Consent\ConsentRecordBuilder;
 use ThreeOhEight\Fulmo\Contracts\ConsentProofTransport;
@@ -25,6 +26,7 @@ use ThreeOhEight\Fulmo\Http\Controllers\RecordingController;
 use ThreeOhEight\Fulmo\Http\Controllers\RecordingScriptController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerController;
 use ThreeOhEight\Fulmo\Http\Controllers\TrackerScriptController;
+use ThreeOhEight\Fulmo\Http\Middleware\DropExcludedVisitors;
 use ThreeOhEight\Fulmo\Http\Middleware\EnsureEnabled;
 use ThreeOhEight\Fulmo\Http\Middleware\ExpectsJson;
 use ThreeOhEight\Fulmo\Http\Middleware\RejectOversizedBody;
@@ -55,6 +57,9 @@ class Fulmo
     /** The request attribute that marks the scripts as rendered for this request. */
     public const string SCRIPTS_RENDERED_ATTRIBUTE = 'fulmo.scripts.rendered';
 
+    /** The request attribute that holds the exclusion answer for this request (excluded()). */
+    public const string EXCLUDED_ATTRIBUTE = 'fulmo.excluded';
+
     /** The route path of the bundled track.js relative to the tracker prefix. */
     public const string TRACKER_SCRIPT_PATH = 'track.js';
 
@@ -71,6 +76,9 @@ class Fulmo
      * @var array<string, string>
      */
     private array $assetVersions = [];
+
+    /** The exclusion callback set with excludeUsing(); it wins over exclude.resolver. */
+    private ?Closure $excludeCallback = null;
 
     public function __construct(private readonly Container $app) {}
 
@@ -165,6 +173,111 @@ class Fulmo
     public function trackerEnabled(): bool
     {
         return $this->enabled() && $this->site() !== '';
+    }
+
+    /**
+     * Whether this request is measured: trackerEnabled() and not excluded().
+     * It decides the inline loader (track.js, data-perf and the recording
+     * scripts); the consent bundle does not depend on it.
+     */
+    public function shouldTrack(): bool
+    {
+        return $this->trackerEnabled() && ! $this->excluded();
+    }
+
+    /**
+     * Exclude visitors from measurement, for example the site's own staff:
+     * the callback receives the request (resolved through the container, so
+     * it may type-hint Request or anything else) and returns true to exclude.
+     * An excluded visitor gets no loader (no track.js, performance or
+     * recording scripts) and, where the beacon routes run with a session,
+     * their beacons are dropped; the consent bundle still renders. The
+     * callback wins over exclude.resolver; null removes it.
+     *
+     * @param  (Closure(mixed ...): bool)|null  $callback
+     */
+    public function excludeUsing(?Closure $callback): void
+    {
+        $this->excludeCallback = $callback;
+
+        $this->currentRequest()?->attributes->remove(self::EXCLUDED_ATTRIBUTE);
+    }
+
+    /**
+     * Whether the visitor of $request (else the current request) is excluded
+     * from measurement: the excludeUsing() callback, else the invokable class
+     * (or callable) in exclude.resolver, called through the container with
+     * the request; false when neither is set. The answer is kept on the
+     * request (EXCLUDED_ATTRIBUTE), so the resolver runs once per request. A
+     * resolver that throws is not caught.
+     */
+    public function excluded(?Request $request = null): bool
+    {
+        $resolver = $this->excludeResolver();
+
+        if ($resolver === null) {
+            return false;
+        }
+
+        $request ??= $this->currentRequest();
+
+        if ($request === null) {
+            return (bool) $this->app->call($resolver);
+        }
+
+        if ($request->attributes->has(self::EXCLUDED_ATTRIBUTE)) {
+            return (bool) $request->attributes->get(self::EXCLUDED_ATTRIBUTE);
+        }
+
+        $excluded = (bool) $this->app->call($resolver, [
+            'request' => $request,
+            Request::class => $request,
+        ]);
+
+        $request->attributes->set(self::EXCLUDED_ATTRIBUTE, $excluded);
+
+        return $excluded;
+    }
+
+    /**
+     * The exclusion resolver: the excludeUsing() callback, else
+     * exclude.resolver (a class name resolved from the container, or any
+     * other callable), else null. A configured value that is not callable
+     * throws, so a typo never silently measures the people it should skip.
+     */
+    private function excludeResolver(): ?callable
+    {
+        if ($this->excludeCallback !== null) {
+            return $this->excludeCallback;
+        }
+
+        $resolver = config('fulmo-forwarder.exclude.resolver');
+
+        if ($resolver === null || $resolver === '') {
+            return null;
+        }
+
+        if (is_string($resolver) && class_exists($resolver)) {
+            $resolver = $this->app->make($resolver);
+        }
+
+        if (! is_callable($resolver)) {
+            throw new InvalidArgumentException('fulmo-forwarder.exclude.resolver must be an invokable class name or a callable.');
+        }
+
+        return $resolver;
+    }
+
+    /** The current HTTP request, or null when none is bound. */
+    private function currentRequest(): ?Request
+    {
+        if (! $this->app->bound('request')) {
+            return null;
+        }
+
+        $request = $this->app->make('request');
+
+        return $request instanceof Request ? $request : null;
     }
 
     /** Whether performance monitoring is switched on (fulmo-forwarder.performance.enabled, FULMO_PERFORMANCE_ENABLED). */
@@ -388,6 +501,9 @@ class Fulmo
      * fulmo.app) takes native app batches while appEnabled(), behind
      * ExpectsJson and the middleware in fulmo-forwarder.app.middleware
      * (docs/app-ingest.md), so a host guard answers 401 JSON, never a redirect.
+     * The beacon, app and recording POSTs end with DropExcludedVisitors, which
+     * answers 204 and forwards nothing for an excluded() visitor; the consent
+     * routes and the script GETs do not carry it.
      */
     public function routes(): void
     {
@@ -442,6 +558,7 @@ class Fulmo
                         EnsureEnabled::class.':'.EnsureEnabled::TRACKER,
                         RejectOversizedBody::class,
                         'throttle:'.self::TRACKER_LIMITER,
+                        DropExcludedVisitors::class,
                     ])
                     ->withoutMiddleware($without)
                     ->name('event');
@@ -451,6 +568,7 @@ class Fulmo
                         EnsureEnabled::class.':'.EnsureEnabled::APP,
                         ExpectsJson::class,
                         ...$this->appMiddleware(),
+                        DropExcludedVisitors::class,
                     ])
                     ->withoutMiddleware($without)
                     ->name('app');
@@ -467,6 +585,7 @@ class Fulmo
                             EnsureEnabled::class.':'.$recording->configKey(),
                             RejectOversizedBody::class.':'.$this->recordingMaxBodyBytes($recording),
                             'throttle:'.$recording->limiter(),
+                            DropExcludedVisitors::class,
                         ])
                         ->withoutMiddleware($without)
                         ->defaults('recording', $recording->value)
