@@ -28,14 +28,16 @@ forms-bytes:    6982
 replay-sha256:  4ff7b91bf7859dd5d7c64768a89f7e6b86f15bb467d09539a6c432c3ef1a6f56
 replay-bytes:   207368
 
-fulmo-track.min.js: the Fulmo tracker, Fulmo public/js/dist/track.min.js built 2026-11-30 at Fulmo commit fa21d24
-(the minified build of public/js/track.js, the
-source of https://fulmo.io/js/track.js; its content version there is a6c2f0b8cd9d), vendored unmodified. Served by GET {prefix}/track.js
+fulmo-track.min.js: the Fulmo tracker, Fulmo public/js/dist/track.min.js built 2026-12-03 (the minified build of public/js/track.js, the
+source of https://fulmo.io/js/track.js), vendored unmodified. Served by GET {prefix}/track.js
 while the tracker is on and script_url is unset; the inline loader of <x-fulmo::tracker />
 injects it after the Analytics grant. It is not part of the fulmo-assets publish tag.
 
-track-sha256: 1f7c8b991cad368373d378112c75ebb92727a3eff3ba27200c8c6b09add093ff
-track-bytes:  18785
+version: 2.0.0 (Fulmo public/js/dist/manifest.json)
+source:  Fulmo public/js/dist/track.min.js, built 2026-12-03: utm_source, utm_medium and utm_campaign sent at every tier; utm_term and utm_content tier 2 only
+track-sha256: 3a390b8971ebd1e9836a716d91e94c25c2d2b2631efc33afa4ade1e62a37f63a
+track-bytes:  18874
+vendored: 2026-12-03
 
 Replace a file and update this note together; tests/Feature/Tracker/VendoredBundleTest.php
 checks that each file's sha256 and size match the ones recorded here.

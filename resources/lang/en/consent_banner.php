@@ -38,7 +38,7 @@ return [
         'sd' => ['label' => 'Scroll depth', 'desc' => 'How far pages are read, as part of the statistics.'],
         'om' => ['label' => 'Outbound clicks', 'desc' => 'Which links to other websites are clicked, as part of the statistics.'],
         'dl' => ['label' => 'Downloads', 'desc' => 'Which files are downloaded, as part of the statistics.'],
-        'utm' => ['label' => 'Campaign source', 'desc' => 'Which campaign brought you here, as part of the statistics.'],
+        'utm' => ['label' => 'Campaign source', 'desc' => 'The campaign keyword and ad variant of the link you followed. Which campaign brought you here is counted without this choice.'],
         'mk' => ['label' => 'Marketing', 'desc' => 'Lets us and our advertising partners measure our advertising and show you relevant ads.'],
         'rec' => ['label' => 'Recordings and heatmaps', 'desc' => 'Clicks, scrolling and form use, and a recording of the page, to improve the site. What you enter in form fields is never recorded.'],
     ],

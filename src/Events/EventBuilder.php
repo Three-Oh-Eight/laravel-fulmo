@@ -23,8 +23,9 @@ use ThreeOhEight\Fulmo\Consent\ConsentGeo;
  * collapses every other type but 404 to a bare `load` with the country but
  * no subdivision; URL,
  * referrer, client and session data, the region, the tracker id and the `q`
- * search term need tier 1; query strings with UTM keys and the `utm` object
- * need tier 2. The `url` never carries its fragment, nor `utm_*` query keys
+ * search term need tier 1; query strings with UTM keys need tier 2. The `utm`
+ * object carries campaign source, medium and name at every tier, term and
+ * content only at tier 2 with `utm` granted (utm()). The `url` never carries its fragment, nor `utm_*` query keys
  * unless `utm` is granted. The `path` never carries a query or fragment, and
  * the `ref`, an exit's `exit_url` and every event prop holding a URL (the
  * `href` of an outbound or download click) are reduced to
@@ -69,6 +70,16 @@ final class EventBuilder
     private const array IDENTIFIED_QUERY_KEYS = ['q'];
 
     private const array UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'];
+
+    /** Campaign keys sent as the `utm` object at every tier, and the ones that need tier 2 with `utm` granted. */
+    private const array CAMPAIGN_KEYS = ['utm_source', 'utm_medium', 'utm_campaign'];
+
+    private const array MARKETING_CAMPAIGN_KEYS = ['utm_term', 'utm_content'];
+
+    /** Every character a `utm` value may keep (a regex character class body), and its length cap. */
+    private const string CAMPAIGN_VALUE_CHARACTERS = 'A-Za-z0-9 ._\-+\/:';
+
+    private const int CAMPAIGN_VALUE_MAX = 100;
 
     /** The prefix of every campaign key (UTM_KEYS and the rest) dropped from `url` without `utm`. */
     private const string CAMPAIGN_KEY_PREFIX = 'utm_';
@@ -223,7 +234,7 @@ final class EventBuilder
             $event['qs'] = $qs;
         }
 
-        $utm = $this->utm($qs);
+        $utm = $this->utm($payload['qs'] ?? null, $tier >= 2 && $flags['utm'] === 1);
 
         if ($utm !== []) {
             $event['utm'] = $utm;
@@ -572,19 +583,35 @@ final class EventBuilder
     }
 
     /**
-     * The UTM parameters as Fulmo's `utm` object (`source`, `medium`, ...),
-     * from the already tier-filtered query keys.
+     * The UTM parameters as Fulmo's `utm` object, from the beacon's `qs`:
+     * `source`, `medium` and `campaign` at every tier (they describe the link,
+     * not the visitor), `term` and `content` only at tier 2 with the `utm`
+     * category granted. Each value keeps only CAMPAIGN_VALUE_CHARACTERS, is
+     * trimmed and cut to CAMPAIGN_VALUE_MAX; an empty value is left out
+     * (Fulmo's App\Ingest\CampaignFields applies the same rules).
      *
-     * @param  array<string, string>  $qs
      * @return array<string, string>
      */
-    private function utm(array $qs): array
+    private function utm(mixed $qs, bool $marketing): array
     {
+        if (! is_array($qs)) {
+            return [];
+        }
+
         $utm = [];
 
-        foreach (self::UTM_KEYS as $key) {
-            if (isset($qs[$key])) {
-                $utm[substr($key, 4)] = $qs[$key];
+        foreach ([...self::CAMPAIGN_KEYS, ...($marketing ? self::MARKETING_CAMPAIGN_KEYS : [])] as $key) {
+            $value = $qs[$key] ?? null;
+
+            if (! is_string($value)) {
+                continue;
+            }
+
+            $value = (string) preg_replace('/[^'.self::CAMPAIGN_VALUE_CHARACTERS.']/', '', $value);
+            $value = trim(substr(trim($value, ' '), 0, self::CAMPAIGN_VALUE_MAX), ' ');
+
+            if ($value !== '') {
+                $utm[substr($key, 4)] = $value;
             }
         }
 
