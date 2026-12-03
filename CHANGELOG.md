@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.8.1] - 2026-12-03
+## [0.9.0] - 2026-12-03
 
 ### Added
 
-- `ThreeOhEight\Fulmo\FulmoApplicationServiceProvider`, the base of the app's own `App\Providers\FulmoServiceProvider` (Horizon's gate pattern): its `boot()` hands `protected function exclude(Request $request): bool` to `Fulmo::excludeUsing()`, and the default returns `false`, so each site overrides only that method.
+- `ThreeOhEight\Fulmo\FulmoApplicationServiceProvider`, the base of the app's own `App\Providers\FulmoServiceProvider` (Horizon's gate pattern): its `boot()` hands `protected function exclude(Request $request): bool` to `Fulmo::excludeUsing()`, and the default returns `false`, so each site overrides only that method. `boot()` calls `excludeUsing()` only when a subclass overrides `exclude()`, so an unmodified published provider does not replace a configured `exclude.resolver`.
 - `php artisan fulmo:provider` writes `app/Providers/FulmoServiceProvider.php` from `stubs/FulmoServiceProvider.stub` in the app's namespace and registers it in `bootstrap/providers.php`; an existing file is kept unless `--force`. The publish tag `fulmo-provider` copies the stub only.
 - README: the provider leads `## Excluding visitors`, with `Fulmo::excludeUsing()` and `exclude.resolver` as alternatives, and a note that a callback receives the request only through a parameter type-hinted `Request` or named `$request`.
 
@@ -259,8 +259,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.8.1...HEAD
-[0.8.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.8.0...v0.8.1
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.6.2...v0.7.0

@@ -36,6 +36,15 @@ final class ProviderTestStaffProvider extends FulmoApplicationServiceProvider
     }
 }
 
+/** An invokable exclude.resolver that excludes everyone. */
+final class ProviderTestExcludeEveryone
+{
+    public function __invoke(): bool
+    {
+        return true;
+    }
+}
+
 /** A temporary app and bootstrap directory, with a bootstrap/providers.php. */
 function providerSandbox(): string
 {
@@ -68,6 +77,14 @@ it('measures everyone with the default exclude()', function () {
     expect(Fulmo::excluded())->toBeFalse()
         ->and(Fulmo::shouldTrack())->toBeTrue()
         ->and(Blade::render('<x-fulmo::scripts />'))->toContain('data-fulmo-tracker');
+});
+
+it('leaves a configured exclude.resolver in effect when exclude() is not overridden', function () {
+    config(PROVIDER_ALL_ON + ['fulmo-forwarder.exclude.resolver' => ProviderTestExcludeEveryone::class]);
+    app()->register(FulmoApplicationServiceProvider::class);
+
+    expect(Fulmo::excluded())->toBeTrue()
+        ->and(Fulmo::shouldTrack())->toBeFalse();
 });
 
 it('renders no tracker for a visitor the app provider excludes, but keeps the consent bundle', function () {

@@ -77,7 +77,7 @@ class Fulmo
      */
     private array $assetVersions = [];
 
-    /** The exclusion callback set with excludeUsing(); it wins over exclude.resolver. */
+    /** The exclusion callback set with excludeUsing() (container-called, returns bool); it wins over exclude.resolver. */
     private ?Closure $excludeCallback = null;
 
     public function __construct(private readonly Container $app) {}
@@ -194,7 +194,7 @@ class Fulmo
      * their beacons are dropped; the consent bundle still renders. The
      * callback wins over exclude.resolver; null removes it.
      *
-     * @param  (Closure(mixed ...): bool)|null  $callback
+     * @param  Closure|null  $callback  Called through the container; returns bool (true excludes the visitor).
      */
     public function excludeUsing(?Closure $callback): void
     {

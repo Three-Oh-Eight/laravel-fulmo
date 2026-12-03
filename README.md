@@ -364,7 +364,9 @@ class FulmoServiceProvider extends FulmoApplicationServiceProvider
 }
 ```
 
-The default `exclude()` returns `false`, so a freshly published provider measures everyone. Its `boot()` hands `exclude()` to `Fulmo::excludeUsing()`; call `parent::boot()` when you override `boot()`.
+The default `exclude()` returns `false`, so a freshly published provider measures everyone. Its `boot()` hands `exclude()` to `Fulmo::excludeUsing()` only when you override `exclude()`; an unmodified provider leaves `exclude.resolver` in effect. Call `parent::boot()` when you override `boot()`.
+
+An overridden `exclude()` replaces `exclude.resolver`. Your `FulmoServiceProvider` boots after `AppServiceProvider` (the order in `bootstrap/providers.php`), so it also wins over an `excludeUsing()` call in `AppServiceProvider`. The `fulmo-provider` tag copies the stub with `namespace App\Providers` as is; use `fulmo:provider` for any other root namespace.
 
 Without the provider, register a callback yourself in any service provider's `boot()`:
 
