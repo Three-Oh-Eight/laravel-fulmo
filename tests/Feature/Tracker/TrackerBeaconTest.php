@@ -62,6 +62,7 @@ it('queues a slimmed tier one event and answers 204', function () {
             'os' => 'macOS',
             'device' => 'desktop',
             'qs' => ['q' => 'term'],
+            'utm' => ['source' => 'news', 'medium' => 'mail'],
         ]);
 });
 
@@ -227,7 +228,8 @@ it('drops identifying data at tier zero, without a cookie or after a rejection',
 
     expect($event['tier'])->toBe(0)
         ->and($event['type'])->toBe('load')
-        ->and(array_keys($event))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags'])
+        ->and(array_keys($event))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags', 'utm'])
+        ->and($event['utm'])->toBe(['source' => 'news', 'medium' => 'mail'])
         ->and($event['consent_flags'])->toBe(['v' => 3, 'a' => 0, 'sd' => 0, 'om' => 0, 'dl' => 0, 'utm' => 0, 'mk' => 0, 'rec' => 0]);
 })->with([
     'no cookie' => [''],
@@ -242,7 +244,7 @@ it('adds the address and the user agent to the tier zero keys when the hash is o
 
     trackerPost(trackerBeacon())->assertNoContent();
 
-    expect(array_keys(trackerQueuedEvent()))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags', 'ip', 'ua']);
+    expect(array_keys(trackerQueuedEvent()))->toBe(['endpoint', 's', 'tier', 'type', 'ts', 'path', 'received_at', 'country', 'region', 'consent_flags', 'ip', 'ua', 'utm']);
 });
 
 it('sends the address and the user agent at tier zero when the hash is on', function () {
@@ -395,7 +397,7 @@ it('keeps only the page number of the query string at tier zero', function () {
 
     trackerPost(trackerBeacon(['qs' => ['page' => '2', 'q' => 'term', 'utm_source' => 'news']]))->assertNoContent();
 
-    expect(trackerQueuedEvent())->toMatchArray(['qs' => ['page' => '2']])->not->toHaveKey('tid');
+    expect(trackerQueuedEvent())->toMatchArray(['qs' => ['page' => '2'], 'utm' => ['source' => 'news']])->not->toHaveKey('tid');
 });
 
 it('forwards the tracker id and search term only with analytics consent', function (string $cookie, bool $identified) {
@@ -423,7 +425,7 @@ it('caps the tier at one while utm is not offered, and keeps flags in step', fun
     $event = trackerQueuedEvent();
 
     expect($event['tier'])->toBe(1)
-        ->and($event)->not->toHaveKey('utm')
+        ->and($event['utm'])->toBe(['source' => 'news', 'medium' => 'mail'])
         ->and($event['qs'])->toBe(['q' => 'term'])
         ->and($event['consent_flags'])->toMatchArray(['a' => 1, 'utm' => 0, 'sd' => 0, 'mk' => 0]);
 })->with([
@@ -445,6 +447,38 @@ it('keeps utm at tier two once the site offers it', function () {
         ->and($event['qs'])->toBe(['q' => 'term', 'utm_source' => 'news', 'utm_medium' => 'mail'])
         ->and($event['utm'])->toBe(['source' => 'news', 'medium' => 'mail'])
         ->and($event['consent_flags'])->toMatchArray(['a' => 1, 'utm' => 1]);
+});
+
+const TRACKER_CAMPAIGN_QS = [
+    'utm_source' => ' news<script> ',
+    'utm_medium' => 'e-mail/weekly:1+2',
+    'utm_campaign' => 'spring_sale',
+    'utm_term' => 'analytics tool',
+    'utm_content' => 'header_cta',
+];
+
+it('sends campaign source, medium and name at every tier, term and content only at tier two', function (string $cookie, array $categories, array $expected) {
+    trackerBoot(['fulmo-forwarder.consent.categories' => $categories]);
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['qs' => TRACKER_CAMPAIGN_QS]), $cookie)->assertNoContent();
+
+    expect(trackerQueuedEvent()['utm'])->toBe($expected);
+})->with([
+    'tier zero' => ['', ['a', 'utm'], ['source' => 'newsscript', 'medium' => 'e-mail/weekly:1+2', 'campaign' => 'spring_sale']],
+    'tier one' => ['v=3&a=1', ['a', 'utm'], ['source' => 'newsscript', 'medium' => 'e-mail/weekly:1+2', 'campaign' => 'spring_sale']],
+    'tier two' => ['v=3&a=1&utm=1', ['a', 'utm'], [
+        'source' => 'newsscript', 'medium' => 'e-mail/weekly:1+2', 'campaign' => 'spring_sale', 'term' => 'analytics tool', 'content' => 'header_cta',
+    ]],
+]);
+
+it('cuts a campaign value at 100 characters and leaves out one with nothing left', function () {
+    trackerBoot();
+    Queue::fake();
+
+    trackerPost(trackerBeacon(['qs' => ['utm_source' => str_repeat('a', 150), 'utm_medium' => '<<>>', 'utm_campaign' => ['x']]]))->assertNoContent();
+
+    expect(trackerQueuedEvent()['utm'])->toBe(['source' => str_repeat('a', 100)]);
 });
 
 it('drops the fragment and campaign keys from the url without utm, keeping other query keys', function () {

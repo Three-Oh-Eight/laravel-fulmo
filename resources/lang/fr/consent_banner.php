@@ -30,7 +30,7 @@ return [
         'sd' => ['label' => 'Profondeur de lecture', 'desc' => "Jusqu'où les pages sont lues, dans le cadre des statistiques."],
         'om' => ['label' => 'Clics sortants', 'desc' => "Les liens vers d'autres sites qui sont cliqués, dans le cadre des statistiques."],
         'dl' => ['label' => 'Téléchargements', 'desc' => 'Les fichiers téléchargés, dans le cadre des statistiques.'],
-        'utm' => ['label' => 'Source de campagne', 'desc' => 'La campagne qui vous a amené ici, dans le cadre des statistiques.'],
+        'utm' => ['label' => 'Source de campagne', 'desc' => 'Le mot-clé de campagne et la variante d\'annonce du lien suivi. La campagne qui vous a amené ici est comptée sans ce choix.'],
         'mk' => ['label' => 'Marketing', 'desc' => 'Nous permet, à nous et à nos partenaires publicitaires, de mesurer nos publicités et de vous montrer des annonces pertinentes.'],
         'rec' => ['label' => 'Enregistrements et cartes de chaleur', 'desc' => 'Clics, défilement et utilisation des formulaires, ainsi qu’un enregistrement de la page, pour améliorer le site. Ce que vous saisissez dans les champs de formulaire n’est jamais enregistré.'],
     ],

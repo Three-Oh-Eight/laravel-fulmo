@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-03
+
+### Changed
+
+- Tier 0 page views now carry `utm_source`, `utm_medium` and `utm_campaign`: `EventBuilder` keeps those three at every tier, while `utm_term` and `utm_content` stay tier 2 only.
+- Consent banner copy (en, nl, de, fr) updated to match the UTM change.
+- Vendored `fulmo-track.min.js` replaced with Fulmo's 2026-12-03 build (2.0.0, 18874 bytes), which sends the same UTM fields.
+
 ## [0.9.0] - 2026-12-03
 
 ### Added
@@ -259,7 +267,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Publish tags `fulmo-config`, `fulmo-assets`, `fulmo-migrations`, `fulmo-lang` and `fulmo-views`.
 - Custom transports through the `EventTransport` and `ConsentProofTransport` contracts, `Fulmo::transportUsing()` and plain container bindings, with `TransportResult` as the outcome type.
 
-[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/Three-Oh-Eight/laravel-fulmo/compare/v0.7.0...v0.7.1
